@@ -111,3 +111,13 @@ godot-cpp/gdextension/extension_api-4-6.json
 godot-cpp/gdextension/extension_api-4-8.json
 godot-cpp/__pycache__/
 godot-cpp/bin/
+
+# Python 缓存（跑 skills 的测试脚本会产生）
+__pycache__/
+*.pyc
+
+# Windows 保留设备名 —— 误建出来的空文件，无法用正常方式删除
+/CON
+/PRN
+/AUX
+/NUL
