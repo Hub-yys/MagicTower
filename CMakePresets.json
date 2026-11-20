@@ -1,0 +1,48 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "windows-mingw-debug",
+      "displayName": "Windows MinGW Debug (CLion bundled toolchain)",
+      "generator": "MinGW Makefiles",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "D:/CLion 2026.2.3/bin/mingw/bin/gcc.exe",
+        "CMAKE_CXX_COMPILER": "D:/CLion 2026.2.3/bin/mingw/bin/g++.exe",
+        "CMAKE_MAKE_PROGRAM": "D:/CLion 2026.2.3/bin/mingw/bin/mingw32-make.exe",
+        "GODOTCPP_TARGET": "template_debug",
+        "GODOTCPP_USE_STATIC_CPP": "OFF",
+        "GODOTCPP_CUSTOM_API_FILE": "${sourceDir}/godot-cpp/gdextension/extension_api-4-7.json",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "windows-mingw-release",
+      "displayName": "Windows MinGW Release (template_release)",
+      "inherits": "windows-mingw-debug",
+      "binaryDir": "${sourceDir}/build-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "GODOTCPP_TARGET": "template_release"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "build-debug",
+      "configurePreset": "windows-mingw-debug",
+      "jobs": 16
+    },
+    {
+      "name": "build-release",
+      "configurePreset": "windows-mingw-release",
+      "jobs": 16
+    }
+  ]
+}

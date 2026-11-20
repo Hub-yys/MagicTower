@@ -1,0 +1,119 @@
+[gd_scene load_steps=17 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/board/board_view.gd" id="2_board"]
+[ext_resource type="Script" path="res://scripts/board/water_overlay.gd" id="13_water"]
+[ext_resource type="Script" path="res://scripts/ui/deep_sea_backdrop.gd" id="11_backdrop"]
+[ext_resource type="Script" path="res://scripts/ui/map_frame.gd" id="16_mapframe"]
+[ext_resource type="Script" path="res://scripts/ui/top_bar.gd" id="3_topbar"]
+[ext_resource type="Script" path="res://scripts/ui/hero_panel.gd" id="14_hero"]
+[ext_resource type="Script" path="res://scripts/ui/monster_panel.gd" id="15_monster"]
+[ext_resource type="Script" path="res://scripts/ui/click_marker.gd" id="17_marker"]
+[ext_resource type="Script" path="res://scripts/ui/fx_layer.gd" id="6_fx"]
+[ext_resource type="Script" path="res://scripts/ui/shop_panel.gd" id="7_shop"]
+[ext_resource type="Script" path="res://scripts/ui/dialogue_panel.gd" id="8_dialogue"]
+[ext_resource type="Script" path="res://scripts/ui/end_screen.gd" id="9_end"]
+[ext_resource type="Script" path="res://scripts/ui/error_screen.gd" id="10_error"]
+[ext_resource type="Script" path="res://scripts/ui/book_panel.gd" id="19_book"]
+[ext_resource type="Script" path="res://scripts/ui/menu_panel.gd" id="20_menu"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Background" type="ColorRect" parent="."]
+offset_right = 2400.0
+offset_bottom = 1350.0
+color = Color(0.0392157, 0.101961, 0.141176, 1)
+mouse_filter = 2
+
+[node name="Backdrop" type="Node2D" parent="."]
+script = ExtResource("11_backdrop")
+
+[node name="MapFrame" type="Control" parent="."]
+offset_right = 1796.0
+offset_bottom = 1202.0
+mouse_filter = 2
+script = ExtResource("16_mapframe")
+
+[node name="Board" type="Node2D" parent="."]
+position = Vector2(300, 108)
+script = ExtResource("2_board")
+
+[node name="WaterOverlay" type="Node2D" parent="."]
+position = Vector2(300, 108)
+script = ExtResource("13_water")
+
+[node name="ClickMarker" type="Node2D" parent="."]
+visible = false
+script = ExtResource("17_marker")
+
+[node name="TopBar" type="Control" parent="."]
+offset_right = 2400.0
+offset_bottom = 96.0
+mouse_filter = 2
+script = ExtResource("3_topbar")
+
+[node name="HeroPanel" type="Control" parent="."]
+offset_left = 20.0
+offset_top = 108.0
+offset_right = 280.0
+offset_bottom = 700.0
+mouse_filter = 2
+script = ExtResource("14_hero")
+
+[node name="MonsterPanel" type="Control" parent="."]
+offset_left = 20.0
+offset_top = 708.0
+offset_right = 280.0
+offset_bottom = 1300.0
+mouse_filter = 2
+script = ExtResource("15_monster")
+
+[node name="BookPanel" type="Control" parent="."]
+offset_left = 1880.0
+offset_top = 96.0
+offset_right = 2380.0
+offset_bottom = 1300.0
+mouse_filter = 2
+script = ExtResource("19_book")
+
+[node name="FxLayer" type="Control" parent="."]
+offset_right = 2400.0
+offset_bottom = 1350.0
+mouse_filter = 2
+script = ExtResource("6_fx")
+
+[node name="Overlays" type="Control" parent="."]
+offset_right = 2400.0
+offset_bottom = 1350.0
+mouse_filter = 2
+
+[node name="ShopPanel" type="Control" parent="Overlays"]
+offset_right = 2400.0
+offset_bottom = 1350.0
+mouse_filter = 2
+script = ExtResource("7_shop")
+
+[node name="DialoguePanel" type="Control" parent="Overlays"]
+offset_right = 2400.0
+offset_bottom = 1350.0
+mouse_filter = 2
+script = ExtResource("8_dialogue")
+
+[node name="EndScreen" type="Control" parent="Overlays"]
+offset_right = 2400.0
+offset_bottom = 1350.0
+mouse_filter = 2
+script = ExtResource("9_end")
+
+[node name="ErrorScreen" type="Control" parent="Overlays"]
+offset_right = 2400.0
+offset_bottom = 1350.0
+mouse_filter = 2
+script = ExtResource("10_error")
+
+[node name="MenuPanel" type="Control" parent="Overlays"]
+offset_right = 2400.0
+offset_bottom = 1350.0
+mouse_filter = 2
+script = ExtResource("20_menu")

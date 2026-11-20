@@ -1,0 +1,113 @@
+# Build outputs
+build/
+build-release/
+bin/*.dll
+
+# Godot import cache
+.godot/
+# 沙箱内跑 Godot 时把 APPDATA 重定向到项目内会产生这个目录（真机 user:// 不在这）
+Godot/
+
+# Godot 4 editor/OS temp files
+*.tmp
+
+# C++ artifacts
+*.obj
+*.o
+*.d
+*.a
+*.lib
+*.exp
+*.ilk
+*.pdb
+
+# Local verification screenshots (Lead/teammate scratch output)
+_lead_shot_*.png
+_lead_*.gd
+_p0_potion.png
+# 注意：_p2_victory.png / _p2_final.png **不忽略** —— README.md 第 7 行直接引用
+# `_p2_victory.png` 作为封面图，忽略掉会让 README 的图片在 clone 后变成破图。
+# 这两张由 scripts/_dev/_p2_victory.gd 生成（窗口模式跑完全程后截图）。
+
+# CLion local workspace state
+.idea/workspace.xml
+.idea/shelf/
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/dictionaries/
+
+# Not part of the project
+godot-cpp/.git/
+build_log.txt
+
+# 探针/存档留下的运行时文件（user:// 在沙箱里不可写，C++ 会回退到 res://）
+save.json
+_book_grant.json
+_book_shot_grant.json
+_book_ui_grant.json
+_shot_book_panel_grant.json
+
+# tools/shot_book_panel.gd 的输出（右栏截图，本地产物）
+_shot_bag*.png
+
+# 第五十七轮回退时留下的本地备份（15M，只是安全网，不进版本库）
+_bak_hd/
+
+# tools/regression.sh 的日志与 APPDATA 重定向目录
+_regression_logs/
+_regression_appdata/
+
+# tools/shot_monster_view.gd 的输出（左栏查看怪物三态，本地产物）
+_shot_monster_*.png
+
+# README 用的书页面板文档图（docs/book_panel.png）由工作区外的
+# _doc_shot.py 从 _shot_bag_idle.png 裁出来 —— 那张 PNG 本身不忽略，
+# 因为它就是文档图，clone 后要能在 README 里显示。
+#
+# 沙箱里跑 Godot 时用 APPDATA 重定向生成的 user:// 目录
+_tmp_userdata/
+# build_make.bat 的编译日志
+_mk.log
+_t.log
+_t2.log
+_reconf*.log
+
+# ---------------------------------------------------------------- 临时产物
+#
+# 项目根目录下 `_` 开头的都是我调试时的一次性脚本/存档/截图：
+#   _mk*.py       生成贴图/logo 的一次性脚本
+#   _patch*.py    改代码用的一次性补丁脚本
+#   _bm*.json     测试用的存档注入文件
+#   _shot_*.png   调试截图
+#   _*_grant.json 探针注入的存档
+#
+# 真正要保留的生成脚本已经收进 tools/ 和 scripts/_dev/，根目录这些不入库。
+_*.py
+_*.json
+_*.log
+_*.png
+_*.png.import
+_*.txt
+
+# 备份/中间目录
+_bak_*/
+_regression_appdata/
+_regression_logs/
+_an/
+.appdata/
+.idea/
+
+# ★ 例外：README.md 直接引用的封面图必须入库，否则 clone 后是破图
+!_p2_victory.png
+!_p2_final.png
+
+# godot-cpp 的 API JSON 是 binding_generator 按版本生成的缓存（每个 6~7MB），
+# 不是手写源码。只保留本项目实际使用的 4.7，其余版本不入库。
+# 别人需要别的版本时，跑 godot-cpp 的 bindings 生成即可。
+godot-cpp/gdextension/extension_api-4-3.json
+godot-cpp/gdextension/extension_api-4-4.json
+godot-cpp/gdextension/extension_api-4-5.json
+godot-cpp/gdextension/extension_api-4-6.json
+godot-cpp/gdextension/extension_api-4-8.json
+godot-cpp/__pycache__/
+godot-cpp/bin/
