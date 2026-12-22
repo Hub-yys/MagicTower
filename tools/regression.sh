@@ -5,15 +5,15 @@
 # （`rc=127` 或日志只写了几行就断），重跑同一条命令就正常。这类偶发不是回归问题，
 # 但**只有重跑仍失败**才是真失败 —— 所以下面的 RETRY 逻辑打印 `(retry)` 标记，
 # 一旦看到这个标记说明第一次是被系统杀掉的，不是验证真的没过。
-cd "/d/AI WorkSpace/DeepseekSpace/MagicTower" || exit 1
-GODOT="D:/Godot 4.7/Godot_v4.7.2-stable_win64_console.exe"
-P="D:/AI WorkSpace/DeepseekSpace/MagicTower"
+cd "/d/GitHub Project/MagicTower" || exit 1
+GODOT="D:/Godot/Godot_v4.7.2-stable_win64_console.exe"
+P="D:/GitHub Project/MagicTower"
 
 # `user://` 落到 %APPDATA% 下。受限环境里它可能不可写，探针于是因为「存档写不进」
 # 而假红 —— 那时看起来像产品坏了，其实是环境。指到项目内的可写目录就干净了。
 export APPDATA="${APPDATA_OVERRIDE:-$P/_regression_appdata}"
 mkdir -p "$APPDATA" 2>/dev/null
-MARKERS="SELFTEST_RESULT|AUTOPLAY_RESULT|DIFFICULTY_VERDICT|DEFATK_VERDICT|IDLE_ANIM_RESULT|PATROL_RESULT|GHOSTFIX_RESULT|UIREPRO_RESULT|DOORLOCKED_RESULT|FEATURES_RESULT|COMBAT_RESULT|COMBAT_EDGE_RESULT|FLOORSYNC_RESULT|MONSTER_AI_RESULT|SMOOTH_RESULT|REALMOVE_RESULT|LAG_RESULT|HOLDCAD_RESULT|CURSOR_RESULT|BAG_RESULT|SHOPNPC_RESULT|AUDIO_RESULT|MAPPLAY_RESULT|BOOK_RESULT|BOOKUI_RESULT|BOOKPAGES_RESULT|GRADES_RESULT|MERGE_RESULT|CRAFT_RESULT|CORNER_RESULT|MENU_RESULT"
+MARKERS="SELFTEST_RESULT|AUTOPLAY_RESULT|LEVELS58_RESULT|DIFFICULTY_VERDICT|DEFATK_VERDICT|IDLE_ANIM_RESULT|PATROL_RESULT|GHOSTFIX_RESULT|UIREPRO_RESULT|DOORLOCKED_RESULT|FEATURES_RESULT|COMBAT_RESULT|COMBAT_EDGE_RESULT|FLOORSYNC_RESULT|MONSTER_AI_RESULT|SMOOTH_RESULT|REALMOVE_RESULT|LAG_RESULT|HOLDCAD_RESULT|CURSOR_RESULT|BAG_RESULT|SHOPNPC_RESULT|AUDIO_RESULT|MAPPLAY_RESULT|BOOK_RESULT|BOOKUI_RESULT|BOOKPAGES_RESULT|GRADES_RESULT|MERGE_RESULT|CRAFT_RESULT|CORNER_RESULT|MENU_RESULT"
 # 第六十二轮：加 verify_merge（重复道具合成 + 防具升阶）。
 # 它和 verify_grades 是两条线：GRADES 管武器品级，MERGE 管「2 件同款同品级
 # 合成上一级」与「珊瑚重盾能被升阶材料升级」。分开是因为前者改的是品级倍率，
@@ -25,7 +25,7 @@ MARKERS="SELFTEST_RESULT|AUTOPLAY_RESULT|DIFFICULTY_VERDICT|DEFATK_VERDICT|IDLE_
 #   CORNER 管「两次相邻移动被画成一条对角线、绕过拐角格」。
 # 前三个的判据都只看「单帧位移多大」，斜线恰好是**每帧都很小**，
 # 所以它们永远抓不到 —— 这也是这条斜线能活到现在的原因。
-ORDER="selftest autoplay check_difficulty check_def_vs_atk verify_anim verify_patrol verify_ghost_fix verify_wall verify_door_locked verify_features verify_combat verify_combat_edge verify_floor_sync verify_monster_ai verify_move_smooth verify_move_real verify_move_lag verify_hold_cadence verify_move_corner verify_cursor verify_bag verify_shop_npc verify_audio verify_map_playability verify_book verify_book_pages verify_book_ui verify_grades verify_merge verify_craft verify_menu"
+ORDER="selftest autoplay verify_levels58 check_difficulty check_def_vs_atk verify_anim verify_patrol verify_ghost_fix verify_wall verify_door_locked verify_features verify_combat verify_combat_edge verify_floor_sync verify_monster_ai verify_move_smooth verify_move_real verify_move_lag verify_hold_cadence verify_move_corner verify_cursor verify_bag verify_shop_npc verify_audio verify_map_playability verify_book verify_book_pages verify_book_ui verify_grades verify_merge verify_craft verify_menu"
 
 # 日志目录。
 #

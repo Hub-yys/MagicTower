@@ -30,7 +30,7 @@ func _run() -> void:
 	# F2 的宝箱在 (9,9)。玩家放 (9,8)，朝下。
 	var f := FileAccess.open(GRANT, FileAccess.WRITE)
 	f.store_string(JSON.stringify({
-		"version": 1, "floor": 2, "px": 9, "py": 8, "fx": 0, "fy": 1,
+		"version": 2, "floor": 2, "px": 9, "py": 8, "fx": 0, "fy": 1,
 		"hp": 1000, "max_hp": 1000, "atk": 20, "def": 15, "gold": 30,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],

@@ -50,7 +50,7 @@ new_helper = u"""## 跑一次「袋子里的药水 → 右键 → 合成按钮�
 ## `book_arr` 留空表示书页上不摆东西（纯袋内合成）。
 func _merge_scenario(tag: String, book_arr: Array, bag: Array) -> void:
 	var doc := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": _pages_full_area(),

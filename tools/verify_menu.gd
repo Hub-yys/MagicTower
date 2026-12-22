@@ -80,22 +80,43 @@ func _run() -> void:
 	var books: Array = codex.get("books", [])
 	var grades: Array = codex.get("grades", [])
 	var keys: Array = codex.get("keys", [])
-	_ok(mobs.size() == 10, "图鉴怪物 10 条（实际 %d）" % mobs.size())
+	var tiles: Array = codex.get("tiles", [])
+	_ok(mobs.size() == 82, "图鉴怪物 82 条（58 杂兵 + 24 BOSS，实际 %d）" % mobs.size())
 	_ok(items.size() == 15, "图鉴道具 15 条（实际 %d）" % items.size())
 	_ok(books.size() == 12, "图鉴书页物件 12 条（实际 %d）" % books.size())
 	_ok(grades.size() == 6, "图鉴品级 6 档（实际 %d）" % grades.size())
 	_ok(keys.size() == 3, "图鉴钥匙 3 种（实际 %d）" % keys.size())
+	_ok(tiles.size() == 22, "图鉴场景物件 22 种（23 种地块去掉怪物，实际 %d）" % tiles.size())
 
-	# 数字必须与 C++ 的表一致 —— 拿两个已知值钉住。
-	# id0 水母 hp 70 / id9 塔主 hp 2500（塔主被 selftest 硬锁，不会漂）。
+	# 数字必须与 C++ 的表一致 —— 但不能把具体数值钉死（10 关时代这里写的是
+	# 「id0 水母 hp 70 / id9 塔主 hp 2500」，58 关的表早就不是那两个数了）。
+	# 改用**对账**：图鉴里的条目必须和场上真正在用的那只怪完全一致。
 	var m0: Dictionary = mobs[0]
-	var m9: Dictionary = mobs[9]
-	_ok(int(m0.get("hp", -1)) == 70, "怪物 id0 = 水母 HP 70（实际 %d）"
-		% int(m0.get("hp", -1)))
-	_ok(int(m9.get("hp", -1)) == 2500, "怪物 id9 = 塔主 HP 2500（实际 %d）"
-		% int(m9.get("hp", -1)))
-	_ok(bool(m9.get("is_boss", false)), "塔主 is_boss = true")
-	_ok(not bool(m0.get("is_boss", true)), "水母 is_boss = false")
+	var boss_mobs := 0
+	for m in mobs:
+		if bool(m.get("is_boss", false)):
+			boss_mobs += 1
+	_ok(boss_mobs == 24, "图鉴里 BOSS 24 条（实际 %d）" % boss_mobs)
+	_ok(not bool(m0.get("is_boss", true)), "图鉴第一条是杂兵（is_boss = false）")
+
+	var live := {}
+	for y in range(11):
+		for x in range(11):
+			var mi: Dictionary = _api.call("get_monster_info", x, y)
+			if not mi.is_empty():
+				live = mi
+				break
+		if not live.is_empty():
+			break
+	var lid := int(live.get("id", -1))
+	var cm: Dictionary = mobs[lid] if lid >= 0 and lid < mobs.size() else {}
+	_ok(not cm.is_empty()
+			and String(cm.get("name", "")) == String(live.get("name", ""))
+			and int(cm.get("hp", -1)) == int(live.get("hp", -1))
+			and int(cm.get("atk", -1)) == int(live.get("atk", -1)),
+		"图鉴条目与场上怪物对账一致（id=%d %s hp=%d atk=%d）" % [
+			lid, String(live.get("name", "")), int(live.get("hp", -1)),
+			int(live.get("atk", -1))])
 
 	# 品级三维：紫起破防、金起吸血 —— 图鉴要把差异说清楚。
 	var g4: Dictionary = grades[3]
@@ -116,6 +137,65 @@ func _run() -> void:
 				% [int(b.get("w", 0)), int(b.get("h", 0))])
 			_ok(bool(b.get("can_upgrade", false)), "深海大剑可升阶")
 	_ok(found_sword, "图鉴里能找到深海大剑")
+
+	# ---- 升阶图鉴：C++ 单一数据源，界面不自己算倍率/材料 ---------------------
+	var upgrades: Array = codex.get("upgrades", [])
+	var up_mats: Array = []
+	var up_gear: Array = []
+	for u in upgrades:
+		if String(u.get("kind", "")) == "material":
+			up_mats.append(u)
+		elif String(u.get("kind", "")) == "equipment":
+			up_gear.append(u)
+	_ok(upgrades.size() == 9, "升阶图鉴 9 条（5 材料 + 4 装备，实际 %d）" % upgrades.size())
+	_ok(up_mats.size() == 5, "升阶材料 5 条（实际 %d）" % up_mats.size())
+	_ok(up_gear.size() == 4, "可升阶装备 4 条（实际 %d）" % up_gear.size())
+	var green_mat := {}
+	for u in up_mats:
+		if int(u.get("target_grade", -1)) == 2:
+			green_mat = u
+	_ok(not green_mat.is_empty()
+			and String(green_mat.get("name", "")) == "淬潮石"
+			and String(green_mat.get("sprite", "")) == "gem_up_green"
+			and String(green_mat.get("target_grade_name", "")) == "绿",
+		"绿色升阶材料是淬潮石（gem_up_green）")
+	_ok(int(green_mat.get("shop_price", -1)) == 45,
+		"淬潮石商店价 45（实际 %d）" % int(green_mat.get("shop_price", -1)))
+	_ok(int(green_mat.get("drop_kill_every", -1)) == 3,
+		"淬潮石每 3 次击杀掉落（实际 %d）" % int(green_mat.get("drop_kill_every", -1)))
+	_ok((green_mat.get("targets", []) as Array).size() == 4,
+		"淬潮石列出 4 种可升阶装备")
+	var sword_up := {}
+	var shield_up := {}
+	for u in up_gear:
+		if String(u.get("name", "")) == "深海大剑":
+			sword_up = u
+		elif String(u.get("name", "")) == "珊瑚重盾":
+			shield_up = u
+	var sword_lv: Array = sword_up.get("levels", [])
+	_ok(sword_lv.size() == 6, "深海大剑有白/绿/蓝/紫/金/红六档成长")
+	if sword_lv.size() == 6:
+		_ok(int(sword_lv[5].get("atk_bonus", 0)) == int(sword_lv[0].get("atk_bonus", 0)) * 4,
+			"深海大剑红品攻击加成是白品的 4 倍")
+		_ok(not bool(sword_lv[2].get("pierce", true)) and bool(sword_lv[3].get("pierce", false)),
+			"深海大剑蓝品不破防、紫品起破防")
+		_ok(int(sword_lv[4].get("lifesteal_pct", 0)) == 20
+				and int(sword_lv[5].get("lifesteal_pct", 0)) == 30,
+			"深海大剑金品吸血 20%、红品吸血 30%")
+		_ok(int(sword_lv[3].get("cooldown", 99)) < int(sword_lv[0].get("cooldown", -1)),
+			"深海大剑紫品冷却短于白品")
+		_ok(String(sword_lv[0].get("material_name", "x")).is_empty()
+				and String(sword_lv[1].get("material_name", "")) == "淬潮石"
+				and String(sword_lv[5].get("material_name", "")) == "炽血珊瑚",
+			"深海大剑升品材料逐级对应（白级无材料）")
+	var shield_lv: Array = shield_up.get("levels", [])
+	_ok(shield_lv.size() == 6, "珊瑚重盾有六档成长")
+	if shield_lv.size() == 6:
+		_ok(int(shield_lv[5].get("def_bonus", 0)) == int(shield_lv[0].get("def_bonus", 0)) * 4,
+			"珊瑚重盾红品防御加成是白品的 4 倍")
+		_ok(not bool(shield_lv[3].get("pierce", true))
+				and int(shield_lv[3].get("lifesteal_pct", -1)) == 0,
+			"珊瑚重盾是常驻防具，不带破防/吸血")
 
 	print("---- B. 开机自动弹出标题菜单 ----")
 	# _ready() 里已经按 MT_TITLE_MENU 决定过；那个判断只跑一次，
@@ -260,10 +340,96 @@ func _run() -> void:
 	_menu.call("open", false, 3)   # Page.CODEX
 	await _wait(0.2)
 	var detail: String = String(_menu.call("_format_codex_entry", 0, m0))
-	_ok(detail.contains("水母"), "图鉴怪物详情含名字「水母」")
-	_ok(detail.contains("70"), "图鉴怪物详情含 HP 70")
-	var d_item: String = String(_menu.call("_format_codex_entry", 1, items[0]))
-	_ok(d_item.length() > 0, "图鉴道具详情非空")
+	_ok(detail.contains(String(m0.get("name", ""))),
+		"图鉴怪物详情含名字「%s」" % String(m0.get("name", "")))
+	_ok(detail.contains(str(int(m0.get("hp", -1)))),
+		"图鉴怪物详情含 HP %d" % int(m0.get("hp", -1)))
+	# 「道具」页现在是**合并后**的条目（道具 + 书页物件 + 场景地块，按贴图去重），
+	# 所以要先切到那一页再取行，不能拿 items[0] 直接喂给格式化函数。
+	_menu.set("_codex_tab", 1)
+	_menu.call("_rebuild")
+	await _wait(0.1)
+	var obj_rows: Array = _menu.call("_codex_rows_for_tab")
+	var d_item := ""
+	for r in obj_rows:
+		if String(r.get("sprite", "")) == String(items[0].get("sprite", "")):
+			d_item = String(_menu.call("_format_codex_entry", 1, r))
+	_ok(d_item.length() > 0 and d_item.contains(String(items[0].get("name", ""))),
+		"图鉴道具详情含名字「%s」" % String(items[0].get("name", "")))
+
+	# 原有「道具」页里也能直接查到升阶材料，但不能再误写成「可摆上书页」。
+	var mat_obj: Dictionary = {}
+	for r in obj_rows:
+		if String(r.get("sprite", "")) == "gem_up_green":
+			mat_obj = r
+	_ok(not mat_obj.is_empty(), "「道具」页仍能找到淬潮石")
+	if not mat_obj.is_empty():
+		var mat_obj_tip: String = String(_menu.call("_format_codex_entry", 1, mat_obj))
+		_ok(mat_obj_tip.contains("【材料】淬潮石")
+				and mat_obj_tip.contains("【绿】品级")
+				and mat_obj_tip.contains("不能摆上书页")
+				and not mat_obj_tip.contains("摆上书页 / 用来升阶"),
+			"升阶材料详情写明用途/目标品级，不再误称可摆上书页")
+
+	# 「升级」页：Qoder 六品级图鉴。9 系列 × 6 品级 = 54 张卡片，
+	# 数据来自 assets/codex/upgraded_items.json，图标是 Qoder 原稿的 54 枚 256×256 PNG。
+	_menu.set("_codex_tab", 2)
+	_menu.call("_rebuild")
+	await _wait(0.15)
+	var upgrade_rows: Array = _menu.call("_codex_rows_for_tab")
+	_ok(upgrade_rows.size() == 54, "「升级」页显示 54 张 Qoder 六品级卡片（实际 %d）" % upgrade_rows.size())
+	var series_complete := upgrade_rows.size() == 54
+	var textures_ok := upgrade_rows.size() == 54
+	var slib = load("res://scripts/core/sprite_lib.gd")
+	for i in range(upgrade_rows.size()):
+		var ur: Dictionary = upgrade_rows[i]
+		if int(ur.get("grade_index", -1)) != (i % 6) + 1 or int(ur.get("grade_total", 0)) != 6:
+			series_complete = false
+		if slib == null or slib.tex(String(ur.get("sprite", ""))) == null:
+			textures_ok = false
+	_ok(series_complete, "每系列 6 行依次是白/绿/蓝/紫/金/红（共 9 个系列）")
+	_ok(textures_ok, "54 枚 Qoder 升级后造型图标都能加载")
+	var green_tip := ""
+	var red_tip := ""
+	for r in upgrade_rows:
+		if String(r.get("sprite", "")) == "upgraded/01_sword_g1":
+			green_tip = String(_menu.call("_format_codex_entry", 2, r))
+		elif String(r.get("sprite", "")) == "upgraded/01_sword_g5":
+			red_tip = String(_menu.call("_format_codex_entry", 2, r))
+	_ok(green_tip.contains("【六品级图鉴 · 攻击】翠藻战刃")
+			and green_tip.contains("深海大剑系列　绿品（2/6）")
+			and green_tip.contains("ATK +70")
+			and green_tip.contains("斩击伤害 +5%")
+			and green_tip.contains("Qoder 美术设计稿"),
+		"绿色升级后大剑「翠藻战刃」浮层含系列/品级/设计属性与效果")
+	_ok(red_tip.contains("【六品级图鉴 · 攻击】炽血海皇剑")
+			and red_tip.contains("红品（6/6）")
+			and red_tip.contains("ATK +200")
+			and red_tip.contains("吸血 30%")
+			and red_tip.contains("HP<20% 直接斩杀"),
+		"红色升级后大剑「炽血海皇剑」浮层显示红品设计效果")
+	_ok(upgrade_rows.size() == 54
+			and String(upgrade_rows[24].get("sprite", "")) == "upgraded/05_potion_red_g0"
+			and String(upgrade_rows[53].get("sprite", "")) == "upgraded/09_core_g5",
+		"Qoder 九系列顺序与首尾造型映射正确（红药水→潮汐核心）")
+	# 标签按钮齐全且可点（文字取自真实按钮，不靠内部变量）。
+	var codex_tab_labels: Array = _menu_button_labels()
+	_ok(codex_tab_labels.has("怪物") and codex_tab_labels.has("道具") and codex_tab_labels.has("升级"),
+		"图鉴标签含「怪物 / 道具 / 升级」：%s" % str(codex_tab_labels))
+	var codex_grid: GridContainer = _menu.get("_codex_list")
+	_ok(codex_grid != null and codex_grid.columns == 6,
+		"「升级」页用 6 列网格（每行一个系列的六种品级）")
+	# 悬浮素材时，浮层不应挡住正在看的卡片。
+	await _wait(0.1)
+	_menu.call("_show_codex_detail", 1)
+	await _wait(0.1)
+	var tooltip: Control = _menu.get("_codex_tooltip")
+	var codex_list: GridContainer = _menu.get("_codex_list")
+	if tooltip != null and codex_list != null and codex_list.get_child_count() > 1:
+		var card1: Control = codex_list.get_child(1)
+		var overlap: Rect2 = tooltip.get_global_rect().intersection(card1.get_global_rect())
+		_ok(overlap.get_area() <= 1.0,
+			"Qoder 升级造型浮层不遮挡悬浮卡片（交叠面积 %.1f）" % overlap.get_area())
 	_menu.call("close")
 
 	print("---- 收尾 ----")

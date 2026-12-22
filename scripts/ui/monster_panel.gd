@@ -392,11 +392,12 @@ func _render(mon: Dictionary) -> void:
 			_verdict_label.text = "打不过\n攻击不足以破防"
 		_verdict_label.add_theme_color_override("font_color", MtPalette.DANGER)
 
-	# 立绘：契约 §9 的 sprite 名
+	# 立绘：契约 §9 的 sprite 名。棋盘用的 96px 贴图放大到面板会糊，
+	# 所以取同名的高清版 <sprite>_big.png（SpriteLib 找不到会自己退回 <sprite>.png）。
 	var sprite := String(mon.get("sprite", ""))
 	var tex: Texture2D = null
 	if not sprite.is_empty():
-		tex = SpriteLib.tex(sprite)
+		tex = SpriteLib.tex(sprite + "_big")
 	if tex != null:
 		_portrait.texture = tex
 

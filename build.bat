@@ -8,7 +8,7 @@ REM ===========================================================================
 setlocal
 cd /d "%~dp0"
 
-set "CLION_BIN=D:\CLion 2026.2.3\bin"
+set "CLION_BIN=D:\CLion 2026.2.1\bin"
 set "MINGW=%CLION_BIN%\mingw\bin"
 set "CMAKE_EXE=%CLION_BIN%\cmake\win\x64\bin\cmake.exe"
 set "PATH=%MINGW%;%CLION_BIN%\cmake\win\x64\bin;%PATH%"
@@ -33,7 +33,7 @@ REM ---------------------------------------------------------------------------
 if exist "build\Makefile" goto build
 
 echo [configure] generating CMake project ...
-"%CMAKE_EXE%" -S . -B build -G "MinGW Makefiles" "-DCMAKE_BUILD_TYPE=Debug" "-DCMAKE_C_COMPILER=D:/CLion 2026.2.3/bin/mingw/bin/gcc.exe" "-DCMAKE_CXX_COMPILER=D:/CLion 2026.2.3/bin/mingw/bin/g++.exe" "-DCMAKE_MAKE_PROGRAM=D:/CLion 2026.2.3/bin/mingw/bin/mingw32-make.exe" "-DGODOTCPP_TARGET=template_debug" "-DGODOTCPP_USE_STATIC_CPP=OFF" "-DGODOTCPP_CUSTOM_API_FILE=%CD:\=/%/godot-cpp/gdextension/extension_api-4-7.json" "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+"%CMAKE_EXE%" -S . -B build -G "MinGW Makefiles" "-DCMAKE_BUILD_TYPE=Debug" "-DCMAKE_C_COMPILER=D:/CLion 2026.2.1/bin/mingw/bin/gcc.exe" "-DCMAKE_CXX_COMPILER=D:/CLion 2026.2.1/bin/mingw/bin/g++.exe" "-DCMAKE_MAKE_PROGRAM=D:/CLion 2026.2.1/bin/mingw/bin/mingw32-make.exe" "-DGODOTCPP_TARGET=template_debug" "-DGODOTCPP_USE_STATIC_CPP=OFF" "-DGODOTCPP_CUSTOM_API_FILE=%CD:\=/%/godot-cpp/gdextension/extension_api-4-7.json" "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
 if errorlevel 1 (
     echo [ERROR] CMake configure failed.
     exit /b 1

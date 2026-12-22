@@ -22,7 +22,7 @@ func _run() -> void:
 	for fl in range(1, 11):
 		var f := FileAccess.open(GRANT, FileAccess.WRITE)
 		f.store_string(JSON.stringify({
-			"version": 1, "floor": fl,
+			"version": 2, "floor": fl,
 			"px": 1, "py": 9, "fx": 0, "fy": -1,
 			"hp": 99999, "max_hp": 99999, "atk": 9999, "def": 9999, "gold": 0,
 			"exp": 0, "level": 1, "key_yellow": 99, "key_blue": 99, "key_red": 99,

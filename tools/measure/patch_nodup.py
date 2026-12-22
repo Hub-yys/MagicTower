@@ -35,7 +35,7 @@ new = u"""	# ★ 第六十九改：**同格摊开的多张卡不许重叠**。
 	#   ⇒ 两张叠在一起。断言不看实现，只看"任意两张卡不能几乎重合"。
 	await _grant([], 1)
 	var dup := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],

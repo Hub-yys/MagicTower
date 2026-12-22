@@ -41,7 +41,7 @@ func _run() -> void:
 
 	# 袋里：白剑（可升阶）、淬潮石（材料）、两瓶白红药水（可合成）、攻击宝石（不能升）
 	var doc := {
-		"version": 1, "floor": 3,
+		"version": 2, "floor": 3,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 40, "exp": 0, "level": 1,

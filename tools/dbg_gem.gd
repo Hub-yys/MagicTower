@@ -22,7 +22,7 @@ func _run() -> void:
 	# 给 9 把钥匙，玩家放在门正下方
 	var f := FileAccess.open(GRANT, FileAccess.WRITE)
 	f.store_string(JSON.stringify({
-		"version": 1, "floor": 1, "px": 2, "py": 4, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 2, "py": 4, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 9, "key_blue": 9, "key_red": 9,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],

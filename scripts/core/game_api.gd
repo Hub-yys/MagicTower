@@ -179,6 +179,13 @@ func _call_vec2i(method: String, args: Array = [], fallback: Vector2i = Vector2i
 	return fallback
 
 
+func _call_string(method: String, args: Array = [], fallback: String = "") -> String:
+	var v: Variant = _call(method, args, fallback)
+	if typeof(v) == TYPE_STRING or typeof(v) == TYPE_STRING_NAME:
+		return String(v)
+	return fallback
+
+
 # ================================================================ §3 生命周期
 
 func reset() -> void:
@@ -211,6 +218,29 @@ func get_max_floor() -> int:
 
 func get_floor() -> int:
 	return _call_int("get_floor", [], 1)
+
+
+## 当前关的「章-关」标签（如 "2-3"）。C++ 没实现时退回按楼层号拼一个。
+func get_level_label() -> String:
+	return _call_string("get_level_label", [], "1-1")
+
+
+func get_level_label_of(level: int) -> String:
+	return _call_string("get_level_label_of", [level], "1-1")
+
+
+## 当前章名（如「珊瑚回廊」）。
+func get_chapter_name() -> String:
+	return _call_string("get_chapter_name", [], "")
+
+
+func get_chapter_name_of(level: int) -> String:
+	return _call_string("get_chapter_name_of", [level], "")
+
+
+## 本关结构信息：{bosses:[…], has_boss, cleared}。BOSS 门禁与 BGM 都读它。
+func get_level_info() -> Dictionary:
+	return _call_dict("get_level_info")
 
 
 func get_player_pos() -> Vector2i:
@@ -301,6 +331,32 @@ func end_combat() -> Dictionary:
 
 func get_combat_state() -> Dictionary:
 	return _call_dict("get_combat_state")
+
+
+# ---- 实时战斗（第一百七十二改）----
+# 表现层每帧调 combat_tick(delta) 推进，C++ 按 1/speed 的节奏结算出手。
+func has_realtime_combat() -> bool:
+	return available and game != null and game.has_method("combat_tick")
+
+
+## 推进 delta 秒，返回这一帧内发生的所有出手事件（可能是空数组）。
+func combat_tick(delta: float) -> Array:
+	if not available or game == null or not game.has_method("combat_tick"):
+		return []
+	var r: Variant = game.call("combat_tick", delta)
+	return r if r is Array else []
+
+
+## 命中率（0..1）。attacker_is_player=true 表示算「玩家打怪」的命中率。
+func get_hit_chance(attacker_is_player: bool) -> float:
+	if not available or game == null or not game.has_method("hit_chance"):
+		return 0.95
+	var r: Variant = game.call("hit_chance", attacker_is_player)
+	return float(r) if r is float else 0.95
+
+
+func get_combat_stats() -> Dictionary:
+	return _call_dict("combat_stats")
 
 
 # ================================================================ 怪物 AI
@@ -647,6 +703,10 @@ func normalize_stats(raw: Dictionary) -> Dictionary:
 		"key_blue": int(raw.get("key_blue", 0)),
 		"key_red": int(raw.get("key_red", 0)),
 		"floor": int(raw.get("floor", 1)),
+		# 实时战斗三属性（第一百七十二改）
+		"speed": float(raw.get("speed", 1.0)),
+		"accuracy": int(raw.get("accuracy", 100)),
+		"evasion": int(raw.get("evasion", 0)),
 	}
 
 
@@ -658,6 +718,10 @@ func normalize_tile(raw: Dictionary) -> Dictionary:
 		"sprite": String(raw.get("sprite", "")),
 		"monster_id": int(raw.get("monster_id", -1)),
 		"name": String(raw.get("name", "")),
+		# 第一百七十二改：棋盘渲染靠它认 BOSS（放大 + 专属贴图 + 王冠）。
+		# 白名单不放行的话，表现层永远拿到 false。
+		"is_boss": bool(raw.get("is_boss", false)),
+		"boss_kind": int(raw.get("boss_kind", 0)),
 	}
 
 
@@ -669,6 +733,7 @@ func normalize_monster(raw: Dictionary) -> Dictionary:
 		"id": int(raw.get("id", -1)),
 		"name": String(raw.get("name", "")),
 		"hp": int(raw.get("hp", 0)),
+		"max_hp": int(raw.get("max_hp", 0)),
 		"atk": int(raw.get("atk", 0)),
 		"def": int(raw.get("def", 0)),
 		"gold": int(raw.get("gold", 0)),
@@ -677,6 +742,16 @@ func normalize_monster(raw: Dictionary) -> Dictionary:
 		"can_defeat": bool(raw.get("can_defeat", false)),
 		"damage_taken": int(raw.get("damage_taken", 0)),
 		"safe": bool(raw.get("safe", false)),
+		# 实时战斗三属性（第一百七十二改）。
+		# ⚠️ 这个白名单会丢弃未列出的字段 —— 新字段不加进来，
+		# 上层拿到的就是 null（本轮踩过：C++ 加了字段但这里没加）。
+		"is_boss": bool(raw.get("is_boss", false)),
+		"boss_kind": int(raw.get("boss_kind", 0)),
+		"speed": float(raw.get("speed", 1.0)),
+		"accuracy": int(raw.get("accuracy", 100)),
+		"evasion": int(raw.get("evasion", 0)),
+		"hit_chance_to_hit": float(raw.get("hit_chance_to_hit", 0.95)),
+		"hit_chance_to_be_hit": float(raw.get("hit_chance_to_be_hit", 0.95)),
 	}
 
 

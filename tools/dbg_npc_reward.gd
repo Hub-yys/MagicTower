@@ -27,7 +27,7 @@ func _run() -> void:
 		# 先读一遍地图找 NPC 坐标
 		var f := FileAccess.open(GRANT, FileAccess.WRITE)
 		f.store_string(JSON.stringify({
-			"version": 1, "floor": fl,
+			"version": 2, "floor": fl,
 			"px": 1, "py": 9, "fx": 0, "fy": -1,
 			"hp": 500, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 			"exp": 0, "level": 1, "key_yellow": 0, "key_blue": 0, "key_red": 0,
@@ -66,7 +66,7 @@ func _run() -> void:
 		# 重新 load，把玩家直接放到 stand
 		var f2 := FileAccess.open(GRANT, FileAccess.WRITE)
 		f2.store_string(JSON.stringify({
-			"version": 1, "floor": fl,
+			"version": 2, "floor": fl,
 			"px": stand.x, "py": stand.y, "fx": facing.x, "fy": facing.y,
 			"hp": 500, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 			"exp": 0, "level": 1, "key_yellow": 0, "key_blue": 0, "key_red": 0,

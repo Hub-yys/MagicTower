@@ -34,7 +34,7 @@ func _run() -> void:
 
 	# 发一批形状各异的道具，让袋子看起来是"真的袋子"而不是空框
 	var doc := {
-		"version": 1, "floor": 3,
+		"version": 2, "floor": 3,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 40, "exp": 0, "level": 1,

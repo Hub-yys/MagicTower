@@ -164,11 +164,14 @@ func stop_bgm(fade: float = 0.4) -> void:
 	_fade_tween.tween_callback(_bgm_player.stop)
 
 
-## 按楼层决定该放哪首 —— **这是唯一一处「规则味」的判断**，
-## 而且只认数字 10（塔主层），不认任何关卡设计。
-## BOSS 曲从第 10 层开始放，因为塔主就在第 10 层。
-func bgm_for_floor(floor_no: int) -> String:
-	return "boss" if floor_no >= 10 else "tower"
+## 按「这一关有没有 BOSS」决定该放哪首。
+##
+## ★ 第六十六轮：以前写死 `floor_no >= 10`（10 关时代塔主在第 10 层）。
+##   58 关里 BOSS 分散在各章（1-5 / 2-3、2-6、2-10 / …），按层号判断
+##   会变成「第 10 关之后全是 BOSS 曲」。现在由调用方把
+##   `get_level_info().has_boss` 传进来 —— 判据是关卡数据，不是层号。
+func bgm_for_floor(floor_no: int, has_boss: bool = false) -> String:
+	return "boss" if has_boss else "tower"
 
 
 # ================================================================ SFX

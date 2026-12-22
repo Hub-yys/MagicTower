@@ -48,11 +48,12 @@ func _run() -> void:
 		var hud_floor := int(main._last_stats.get("floor", -1))
 		var top_text := String(main._topbar._lbl_floor.text)
 		var board_ok: bool = board.player_cell() == api.get_player_pos()
+		var want_label := String(api.get_level_label())
 		print("上到第%d层: API=%d stats=%d 顶栏='%s' 棋盘同步=%s"
 			% [api_floor, api_floor, hud_floor, top_text, board_ok])
 
-		_assert(top_text == ("第 %d 层" % api_floor),
-			"顶栏楼层与 API 一致（'%s' vs 第 %d 层）" % [top_text, api_floor])
+		_assert(top_text == want_label,
+			"顶栏关卡标签与 API 一致（'%s' vs %s）" % [top_text, want_label])
 		_assert(hud_floor == api_floor, "stats.floor 与 API 一致")
 		_assert(board_ok, "棋盘玩家位置与 API 一致")
 
@@ -68,8 +69,9 @@ func _run() -> void:
 			await _idle()
 			var af := int(api.get_floor())
 			var tt := String(main._topbar._lbl_floor.text)
+			var want2 := String(api.get_level_label())
 			print("下楼后: API=%d 顶栏='%s'" % [af, tt])
-			_assert(tt == ("第 %d 层" % af), "下楼后顶栏一致")
+			_assert(tt == want2, "下楼后顶栏一致（'%s' vs %s）" % [tt, want2])
 
 	print("FLOORSYNC_RESULT=", "PASS" if fails.is_empty() else "FAIL")
 	for f in fails:

@@ -21,7 +21,7 @@ func _run() -> void:
 	var grant := "res://_bm4.json"
 	var f := FileAccess.open(grant, FileAccess.WRITE)
 	f.store_string(JSON.stringify({
-		"version": 1, "floor": 3, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 3, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 5000, "max_hp": 5000, "atk": 200, "def": 100, "gold": 99999,
 		"exp": 0, "level": 5, "key_yellow": 9, "key_blue": 9, "key_red": 9,
 		"victory": false, "boss_dead": false, "grid": [],

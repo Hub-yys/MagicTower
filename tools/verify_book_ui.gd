@@ -112,7 +112,7 @@ func _run() -> void:
 	# 地板编号给个明确的值：怪物格子在本层随机，给 3 层（每层都有怪）。
 	await _grant([[I_SWORD, 1], [I_SHIELD, 1], [I_GEM_ATK, 1], [I_GEM_DEF, 1]], 3)
 
-	print("=== 需求 1-a：右键点怪物 → 查看信息，不寻路 ===")
+	print("=== 需求 1-a：左键点怪物 → 查看信息，不寻路（第一百七十七改） ===")
 	await _case_right_click_monster()
 
 	print("=== 需求 1-b：右键点空地 → 仍然寻路 ===")
@@ -236,7 +236,7 @@ func _case_bag_reorder() -> void:
 		return
 	# 三件不同道具，顺序可辨
 	var doc := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],
@@ -331,7 +331,7 @@ func _case_bag_reorder() -> void:
 	#   ⇒ 两张叠在一起。断言不看实现，只看"任意两张卡不能几乎重合"。
 	await _grant([], 1)
 	var dup := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],
@@ -379,7 +379,7 @@ func _case_bag_reorder() -> void:
 	#   任何一条复发，用户看到的都是"按钮能点、画面不动"。
 	await _grant([], 1)
 	var pm_doc := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": _pages_full_area(),
@@ -495,17 +495,21 @@ func _case_right_click_monster() -> void:
 	main._dialogue.close()
 	await _wait(0.15)
 
-	_click(MOUSE_BUTTON_RIGHT, _cell_screen_center(mon_cell))
+	# ★ 第一百七十七改：左右键语义对调。
+	#   现在「查看怪物信息」由**左键**触发，「右键点怪」变成「寻路过去自动打」。
+	#   本条断言相应从右键改成左键；右键的新语义在 verify_combat / verify_features
+	#   里另有断言覆盖。
+	_click(MOUSE_BUTTON_LEFT, _cell_screen_center(mon_cell))
 	await _wait(0.35)
 
-	# 第五十九轮（用户 m02142）：右键查看的怪物信息不再弹居中对话面板，
+	# 第五十九轮（用户 m02142）：查看的怪物信息不弹居中对话面板，
 	# 改为显示在**左栏「怪物信息」常驻面板**里。所以这里查的是 MonsterPanel，
 	# 而不是 _dialogue。同时断言「没弹对话面板」，否则两种实现都能绿。
-	_ok(not main._dialogue.is_open(), "右键点怪：不再弹居中的对话面板")
-	_ok(main._monster.is_viewing(), "右键点怪：左栏怪物信息面板进入查看模式")
+	_ok(not main._dialogue.is_open(), "左键点怪：不再弹居中的对话面板")
+	_ok(main._monster.is_viewing(), "左键点怪：左栏怪物信息面板进入查看模式")
 	_ok(main._auto_target == Vector2i(-1, -1),
-		"右键点怪：没有启动寻路", "_auto_target=%s" % str(main._auto_target))
-	_ok(api.get_player_pos() == start, "右键点怪：玩家没有移动",
+		"左键点怪：没有启动寻路", "_auto_target=%s" % str(main._auto_target))
+	_ok(api.get_player_pos() == start, "左键点怪：玩家没有移动",
 		"%s -> %s" % [str(start), str(api.get_player_pos())])
 
 	# 面板里显示的必须是**这只怪**，不能是「上一只」或空
@@ -781,7 +785,7 @@ func _case_ghost_snap() -> void:
 ## 共 2 张 / 7 格，其余 23 格是空的 —— 那才是玩家开局看到的样子。
 func _case_page_body_drag() -> void:
 	var doc := {
-		"version": 1, "floor": 3,
+		"version": 2, "floor": 3,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 0, "exp": 0, "level": 1,
@@ -877,7 +881,7 @@ func _case_page_body_drag() -> void:
 ## 说明掩码旋转算错了，而那正是玩家唯一能看见的结果。
 func _case_key_r_rotate() -> void:
 	var doc := {
-		"version": 1, "floor": 3,
+		"version": 2, "floor": 3,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 0, "exp": 0, "level": 1,
@@ -936,7 +940,7 @@ func _case_potion_merge() -> void:
 	# 两瓶白级红药水各占一格（**不能写成一格 count:2**，那在 C++ 眼里是
 	# 「自己合自己」，会被正确拒绝，然后表现为一条假红）。
 	var doc := {
-		"version": 1, "floor": 3,
+		"version": 2, "floor": 3,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 500, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 0, "exp": 0, "level": 1,
@@ -1000,7 +1004,7 @@ func _case_potion_merge() -> void:
 ## 后面的 motion + R 是用户视角的复现路径（挪完 → 移到页上 → 按 R）。
 func _case_page_move_then_r() -> void:
 	var doc := {
-		"version": 1, "floor": 3,
+		"version": 2, "floor": 3,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 0, "exp": 0, "level": 1,
@@ -1093,7 +1097,7 @@ func _case_page_move_then_r() -> void:
 ## 会看到的一条提示；材料名写错玩家一眼能看出来。
 func _case_craft_info() -> void:
 	var doc := {
-		"version": 1, "floor": 3,
+		"version": 2, "floor": 3,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 500, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 0, "exp": 0, "level": 1,
@@ -1168,7 +1172,7 @@ func _grant(items: Array, floor_no: int) -> void:
 	for pair in items:
 		bag_arr.append({"id": int(pair[0]), "count": int(pair[1])})
 	var doc := {
-		"version": 1, "floor": floor_no,
+		"version": 2, "floor": floor_no,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 0, "exp": 0, "level": 1,
@@ -1209,7 +1213,7 @@ func _pages_full_area() -> Array:
 ## `book_arr` 留空表示书页上不摆东西（纯袋内合成）。
 func _merge_scenario(tag: String, book_arr: Array, bag: Array) -> void:
 	var doc := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": _pages_full_area(),
@@ -1267,7 +1271,7 @@ func _toast_text() -> String:
 ## 两瓶白级红药水（同款同品级 → 可合成）。
 func _potion_pair_doc() -> Dictionary:
 	return {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],

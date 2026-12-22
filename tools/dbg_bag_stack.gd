@@ -34,7 +34,7 @@ func _run() -> void:
 	await _wait(0.2)
 
 	var doc := {
-		"version": 1, "floor": 3, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 3, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 40,
 		"exp": 0, "level": 1, "key_yellow": 9, "key_blue": 9, "key_red": 9,
 		"victory": false, "boss_dead": false, "grid": [],

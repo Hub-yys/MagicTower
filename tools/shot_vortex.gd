@@ -24,7 +24,7 @@ func _run() -> void:
 
 	var f := FileAccess.open("res://_v.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify({
-		"version": 1, "floor": 2, "px": 4, "py": 5, "fx": 0, "fy": -1,
+		"version": 2, "floor": 2, "px": 4, "py": 5, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 20, "def": 15, "gold": 30,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],

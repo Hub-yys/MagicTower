@@ -61,7 +61,59 @@ inline const char *door_key_name_zh(int type) {
 	}
 }
 
-// NPC 台词：按层给一句，纯风味文字，不含规则
+// 地块在图鉴里的一句话说明（纯风味文字，不含任何数值）
+inline const char *tile_codex_desc(int type) {
+	switch (type) {
+		case mt::TILE_EMPTY:
+			return "可以走过去的空地";
+		case mt::TILE_WALL:
+			return "挡住去路的岩壁";
+		case mt::TILE_STAIRS_UP:
+			return "走上去进入上一层";
+		case mt::TILE_STAIRS_DOWN:
+			return "走上去进入下一层";
+		case mt::TILE_DOOR_YELLOW:
+			return "要用黄钥匙才能打开";
+		case mt::TILE_DOOR_BLUE:
+			return "要用蓝钥匙才能打开";
+		case mt::TILE_DOOR_RED:
+			return "要用红钥匙才能打开";
+		case mt::TILE_KEY_YELLOW:
+			return "捡起来，用来开黄门";
+		case mt::TILE_KEY_BLUE:
+			return "捡起来，用来开蓝门";
+		case mt::TILE_KEY_RED:
+			return "捡起来，用来开红门";
+		case mt::TILE_POTION_RED:
+			return "地上的红药水，捡起来进背包";
+		case mt::TILE_POTION_BLUE:
+			return "地上的蓝药水，捡起来进背包";
+		case mt::TILE_GEM_RED:
+			return "地上的红宝石，捡起来进背包";
+		case mt::TILE_GEM_BLUE:
+			return "地上的蓝宝石，捡起来进背包";
+		case mt::TILE_GOLD:
+			return "捡起来加金币";
+		case mt::TILE_NPC:
+			return "和它对话也许有收获";
+		case mt::TILE_SHOP:
+			return "在这里用金币买东西";
+		case mt::TILE_SWORD:
+			return "地上的大剑，捡起来进背包";
+		case mt::TILE_SHIELD:
+			return "地上的大盾，捡起来进背包";
+		case mt::TILE_EXIT:
+			return "走出魔塔的出口";
+		case mt::TILE_CHEST:
+			return "走上去就打开，里面有好东西";
+		case mt::TILE_FAKE_WALL:
+			return "看起来和墙一模一样，撞一下就碎";
+		default:
+			return "";
+	}
+}
+
+// NPC 台词：按**章**给一句，纯风味文字，不含规则
 // ★ 第一百四十三改：NPC 的**奖励**（不只是台词）。
 //
 //   用户：「你老是设计一个毫无意义的 NPC 干嘛」—— 说得对，
@@ -70,55 +122,52 @@ inline const char *door_key_name_zh(int type) {
 //   经典魔塔的 NPC 都是**有功能的**（送道具 / 开商店 / 换奖励 / 加属性）。
 //   这里改成**一次性奖励**：撞一次给资源，然后 `cell.type = TILE_EMPTY`。
 //
+//   ★ 第六十六轮：地图上已经**没有村民**（用户要求删掉），这两段代码留着
+//   只是因为 interact()/try_move() 仍然认 TILE_NPC —— 万一以后加回来。
+//   改成按章节取，不再依赖「10 层」的硬编码表。
+//
 //   kind: 0=黄钥匙 1=蓝钥匙 2=金币 3=红宝石(+atk) 4=蓝宝石(+def) 5=回满血
 inline void npc_reward(int floor, int &out_kind, int &out_amount) {
 	out_amount = 1;
-	switch (floor) {
+	switch (mt::chapter_of_level(floor)) {
 		case 1:
-			out_kind = 0;      // 黄钥匙 ×2（教程：钥匙最稀缺）
+			out_kind = 0; // 黄钥匙 ×2（教程：钥匙最稀缺）
 			out_amount = 2;
 			break;
 		case 2:
-			out_kind = 5;      // 回满血（第一次血量危机）
+			out_kind = 5; // 回满血
+			break;
+		case 3:
+			out_kind = 1; // 蓝钥匙 ×1
 			break;
 		case 4:
-			out_kind = 1;      // 蓝钥匙 ×1（对应 F5 起的蓝门）
+			out_kind = 3; // 红宝石
 			break;
 		case 5:
-			out_kind = 2;      // 金币（补贴商店）
-			out_amount = 120;
-			break;
-		case 7:
-			out_kind = 3;      // 红宝石 +10 atk（中期攻击瓶颈）
-			break;
-		case 8:
-			out_kind = 4;      // 蓝宝石 +5 def（后期生存瓶颈）
+			out_kind = 4; // 蓝宝石
 			break;
 		default:
-			out_kind = 2;      // 其余层给金币
-			out_amount = 60;
+			out_kind = 2; // 金币
+			out_amount = 60 + floor * 4;
 			break;
 	}
 }
 
-
 inline const char *npc_line(int floor) {
-	static const char *lines[mt::MAX_FLOOR] = {
-		"欢迎来到沉没的古塔，小鱼娘。往上浮，就能回到海面。",
-		"黄门后面有好东西，别忘了留一把黄钥匙。",
-		"打不过的深海生物，会先告诉你你能扛住多少伤害。",
-		"商店可以用金币换属性，钱多的时候回去看看。",
-		"越往上游水压越大，先把下面的资源收干净。",
-		"蓝钥匙很贵，只在需要它的楼层花。",
-		"血量见底时，红药水就是第二条命。",
-		"红门之后是鮟鱇的巢穴，千万小心。",
-		"再往上就是海面了，做好准备。",
-		"深海鮟鱇守着最后的光。击败它，你就能浮出水面。",
-	};
-	if (floor < 1 || floor > mt::MAX_FLOOR) {
-		return "……";
+	switch (mt::chapter_of_level(floor)) {
+		case 1:
+			return "欢迎来到沉没的古塔，小鱼娘。往上浮，就能回到海面。";
+		case 2:
+			return "珊瑚回廊里的门后都有好东西，别忘了留一把钥匙。";
+		case 3:
+			return "沉船墓场里的东西打不动就先绕开，攒够属性再来。";
+		case 4:
+			return "深渊裂谷的守关者是一对双子，两只都倒下才上得去。";
+		case 5:
+			return "鲸骨王庭的王座前没有杂兵，只有越来越贵的账。";
+		default:
+			return "海皇王座就在前面。击败最后的鮟鱇，你就能浮出水面。";
 	}
-	return lines[floor - 1];
 }
 
 } // namespace
@@ -134,6 +183,13 @@ void MagicGame::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_map_height"), &MagicGame::get_map_height);
 	ClassDB::bind_method(D_METHOD("get_tile_size"), &MagicGame::get_tile_size);
 	ClassDB::bind_method(D_METHOD("get_max_floor"), &MagicGame::get_max_floor);
+	ClassDB::bind_method(D_METHOD("get_chapter"), &MagicGame::get_chapter);
+	ClassDB::bind_method(D_METHOD("get_index_in_chapter"), &MagicGame::get_index_in_chapter);
+	ClassDB::bind_method(D_METHOD("get_level_label"), &MagicGame::get_level_label);
+	ClassDB::bind_method(D_METHOD("get_level_label_of", "level"), &MagicGame::get_level_label_of);
+	ClassDB::bind_method(D_METHOD("get_chapter_name"), &MagicGame::get_chapter_name);
+	ClassDB::bind_method(D_METHOD("get_chapter_name_of", "level"), &MagicGame::get_chapter_name_of);
+	ClassDB::bind_method(D_METHOD("get_level_info"), &MagicGame::get_level_info);
 
 	ClassDB::bind_method(D_METHOD("get_floor"), &MagicGame::get_floor);
 	ClassDB::bind_method(D_METHOD("get_player_pos"), &MagicGame::get_player_pos);
@@ -182,6 +238,12 @@ void MagicGame::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("begin_combat"), &MagicGame::begin_combat);
 	ClassDB::bind_method(D_METHOD("combat_strike"), &MagicGame::combat_strike);
 	ClassDB::bind_method(D_METHOD("end_combat"), &MagicGame::end_combat);
+	// 实时战斗（第一百七十二改）。⚠️ 新方法必须在这里注册，
+	// 否则 GDScript 侧 `game.has_method("combat_tick")` 返回 false，
+	// 调用静默失败、战斗永远不推进（本轮踩过这个坑）。
+	ClassDB::bind_method(D_METHOD("combat_tick", "delta"), &MagicGame::combat_tick);
+	ClassDB::bind_method(D_METHOD("hit_chance", "attacker_is_player"), &MagicGame::hit_chance);
+	ClassDB::bind_method(D_METHOD("combat_stats"), &MagicGame::combat_stats);
 	ClassDB::bind_method(D_METHOD("is_in_combat"), &MagicGame::is_in_combat);
 	ClassDB::bind_method(D_METHOD("get_combat_state"), &MagicGame::get_combat_state);
 
@@ -299,7 +361,6 @@ void MagicGame::reset() {
 	m_key_red = mt::INIT_KEY_RED;
 
 	m_victory = false;
-	m_boss_dead = false;
 	m_shop_open = false;
 
 	// 背包复位：新开局的背包是空的，被动标志与无敌回合一并清掉
@@ -398,6 +459,110 @@ int MagicGame::get_max_floor() const {
 	return mt::MAX_FLOOR;
 }
 
+int MagicGame::get_chapter() const {
+	return mt::chapter_of_level(m_floor);
+}
+
+int MagicGame::get_index_in_chapter() const {
+	return mt::index_in_chapter(m_floor);
+}
+
+String MagicGame::get_level_label() const {
+	return get_level_label_of(m_floor);
+}
+
+String MagicGame::get_level_label_of(int level) const {
+	return String::num_int64(mt::chapter_of_level(level)) + "-" +
+			String::num_int64(mt::index_in_chapter(level));
+}
+
+String MagicGame::get_chapter_name() const {
+	return get_chapter_name_of(m_floor);
+}
+
+String MagicGame::get_chapter_name_of(int level) const {
+	const int no = mt::chapter_of_level(level);
+	const auto &ch = mt::chapter_table();
+	return zh(ch[static_cast<std::size_t>(no - 1)].name);
+}
+
+// ---------------------------------------------------------------------------
+//  BOSS 门禁
+// ---------------------------------------------------------------------------
+int MagicGame::level_bosses_alive(int level) const {
+	if (level < 1 || level > mt::MAX_FLOOR) {
+		return 0;
+	}
+	int alive = 0;
+	for (int y = 0; y < mt::MAP_H; ++y) {
+		for (int x = 0; x < mt::MAP_W; ++x) {
+			const mt::Cell &c = m_grid[level - 1][y][x];
+			if (c.type == mt::TILE_MONSTER && mt::monster_is_boss(c.monster_id)) {
+				alive += 1;
+			}
+		}
+	}
+	return alive;
+}
+
+bool MagicGame::level_bosses_cleared(int level) const {
+	return level_bosses_alive(level) <= 0;
+}
+
+String MagicGame::level_boss_name(int level) const {
+	if (level >= 1 && level <= mt::MAX_FLOOR) {
+		for (int y = 0; y < mt::MAP_H; ++y) {
+			for (int x = 0; x < mt::MAP_W; ++x) {
+				const mt::Cell &c = m_grid[level - 1][y][x];
+				if (c.type == mt::TILE_MONSTER && mt::monster_is_boss(c.monster_id)) {
+					return String::utf8(
+							mt::monster_table()[static_cast<std::size_t>(c.monster_id)].name);
+				}
+			}
+		}
+	}
+	return String::utf8("BOSS");
+}
+
+Dictionary MagicGame::get_level_info() const {
+	Dictionary d;
+	d["level"] = m_floor;
+	d["chapter"] = mt::chapter_of_level(m_floor);
+	d["index"] = mt::index_in_chapter(m_floor);
+	d["label"] = get_level_label();
+	const mt::FloorData &fd = mt::floor_data(m_floor);
+	Array bosses;
+	for (int i = 0; i < 2; ++i) {
+		const int id = fd.boss_id[i];
+		if (id < 0 || !mt::monster_id_valid(id)) {
+			continue;
+		}
+		const mt::MonsterDef &m = mt::monster_table()[static_cast<std::size_t>(id)];
+		// 这一只是否还活着：扫本关格子（与门禁同一套判据，不另记账）
+		bool alive = false;
+		for (int y = 0; y < mt::MAP_H && !alive; ++y) {
+			for (int x = 0; x < mt::MAP_W; ++x) {
+				const mt::Cell &c = m_grid[m_floor - 1][y][x];
+				if (c.type == mt::TILE_MONSTER && c.monster_id == id) {
+					alive = true;
+					break;
+				}
+			}
+		}
+		Dictionary e;
+		e["id"] = id;
+		e["name"] = String::utf8(m.name);
+		e["sprite"] = String::utf8(m.sprite);
+		e["kind"] = m.boss_kind;
+		e["alive"] = alive;
+		bosses.push_back(e);
+	}
+	d["bosses"] = bosses;
+	d["has_boss"] = !bosses.is_empty();
+	d["cleared"] = level_bosses_cleared(m_floor);
+	return d;
+}
+
 // ============================================================================
 //  状态查询
 // ============================================================================
@@ -436,12 +601,182 @@ Dictionary MagicGame::face_to(int dx, int dy) {
 	return d;
 }
 
+// ---------------------------------------------------------------------------
+//  打碎暗墙（裂缝墙）
+// ---------------------------------------------------------------------------
+//  把一块 TILE_FAKE_WALL 变成空地，并记一条日志。
+//  调用点只有一个：begin_combat() —— 也就是玩家**主动攻击**的时候。
+//  故意不消耗回合、不掉血：打墙不是战斗。
+// ---------------------------------------------------------------------------
+void MagicGame::destroy_fake_wall(int x, int y) {
+	if (!in_bounds(x, y)) return;
+	mt::Cell &slot = cell_at(x, y);
+	if (slot.type != mt::TILE_FAKE_WALL) return;
+	slot.type = mt::TILE_EMPTY;
+	slot.monster_id = -1;
+	push_log(zh("裂缝崩开了 —— 后面有条路！"));
+}
+
+// ============================================================================
+//  实时战斗（第一百七十二改）
+//
+//  用户要求：「攻击速度 = 1 秒内的攻击频率」「玩家、敌人都加上精准/闪避」，
+//  并把战斗改成真实时。
+//
+//  模型：双方各自持有一个倒计时，interval = 1 / speed（秒/刀）。
+//        表现层每帧调 combat_tick(delta)，谁的倒计时先到 0 谁出手。
+//        出手时按比例法判定命中：
+//            hit = acc_att / (acc_att + eva_def)，夹到 [5%, 95%]
+//
+//  ⚠️ 为什么每帧最多推进 8 刀：掉帧时 delta 可能很大（比如载入卡 0.5 秒），
+//     不加上限就会一瞬间结算几十刀，玩家看到血条直接跳空。夹住上限后，
+//     慢机器上战斗会"变慢"，但永远不会变成瞬杀。
+// ============================================================================
+
+namespace {
+constexpr int RT_MAX_SWINGS_PER_TICK = 8;
+constexpr double RT_MIN_HIT = 0.05;
+constexpr double RT_MAX_HIT = 0.95;
+} // namespace
+
+uint32_t MagicGame::combat_rand() {
+	// 与 roll_shop_offers() 同款 xorshift，保证同存档可复现
+	uint32_t x = m_combat_rng;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	m_combat_rng = x;
+	return x;
+}
+
+double MagicGame::hit_chance(bool attacker_is_player) const {
+	if (!mt::monster_id_valid(m_cb_monster_id)) {
+		return RT_MAX_HIT;
+	}
+	const mt::MonsterDef &m = mt::monster_table()[m_cb_monster_id];
+	if (attacker_is_player) {
+		return hit_chance_static(m_accuracy, m.evasion);
+	}
+	return hit_chance_static(m.accuracy, m_evasion);
+}
+
+Array MagicGame::combat_tick(double delta) {
+	Array events;
+	if (!m_in_combat || m_cb_dead) {
+		return events;
+	}
+	if (delta <= 0.0) {
+		return events;
+	}
+	// 单帧 delta 上限：防止卡顿后一次性结算过多
+	if (delta > 2.0) delta = 2.0;
+
+	m_rt_elapsed += delta;
+	m_rt_player_cd -= delta;
+	m_rt_enemy_cd -= delta;
+
+	const mt::MonsterDef &m = mt::monster_table()[m_cb_monster_id];
+
+	// 出手间隔（秒/刀）。speed_x10 = 10 表示每秒 1 刀。
+	const double p_speed = static_cast<double>(m_speed_x10) / 10.0;
+	const double e_speed = static_cast<double>(m.speed_x10) / 10.0;
+	const double p_interval = (p_speed > 0.05) ? (1.0 / p_speed) : 20.0;
+	const double e_interval = (e_speed > 0.05) ? (1.0 / e_speed) : 20.0;
+
+	int guard = 0;
+	while (guard < RT_MAX_SWINGS_PER_TICK) {
+		++guard;
+		const bool p_ready = (m_rt_player_cd <= 0.0);
+		const bool e_ready = (m_rt_enemy_cd <= 0.0);
+		if (!p_ready && !e_ready) break;
+
+		// 谁先到谁出手（同时到 -> 玩家先手，这是回合制时代的既有约定）
+		if (p_ready) {
+			m_rt_player_cd += p_interval;
+			m_rt_player_swings += 1;
+
+			const double hit = hit_chance(true);
+			const double roll = static_cast<double>(combat_rand()) / 4294967296.0;
+			Dictionary ev;
+			if (roll < hit) {
+				int dmg = atk_total() - m.def;
+				if (dmg < 1) dmg = 1;                  // 命中了至少掉 1 血
+				m_cb_hp -= dmg;
+				m_cb_dealt += dmg;
+				ev["kind"] = "player_hit";
+				ev["dmg"] = dmg;
+			} else {
+				m_rt_misses += 1;
+				ev["kind"] = "player_miss";
+				ev["dmg"] = 0;
+			}
+			ev["monster_hp"] = m_cb_hp;
+			events.append(ev);
+
+			if (m_cb_hp <= 0) {
+				m_cb_dead = true;
+				Dictionary k;
+				k["kind"] = "kill";
+				events.append(k);
+				break;
+			}
+			continue;
+		}
+
+		// 敌人出手
+		m_rt_enemy_cd += e_interval;
+		m_rt_enemy_swings += 1;
+		const double hit = hit_chance(false);
+		const double roll = static_cast<double>(combat_rand()) / 4294967296.0;
+		Dictionary ev;
+		if (roll < hit) {
+			int dmg = m.atk - def_total();
+			if (dmg < 0) dmg = 0;
+			m_hp -= dmg;
+			m_cb_taken += dmg;
+			ev["kind"] = "enemy_hit";
+			ev["dmg"] = dmg;
+		} else {
+			ev["kind"] = "enemy_miss";
+			ev["dmg"] = 0;
+		}
+		ev["hp"] = m_hp;
+		events.append(ev);
+
+		if (m_hp <= 0) {
+			Dictionary k;
+			k["kind"] = "player_died";
+			events.append(k);
+			break;
+		}
+	}
+	return events;
+}
+
+Dictionary MagicGame::combat_stats() const {
+	Dictionary d;
+	d["elapsed"] = m_rt_elapsed;
+	d["player_swings"] = m_rt_player_swings;
+	d["enemy_swings"] = m_rt_enemy_swings;
+	d["misses"] = m_rt_misses;
+	d["player_hit_chance"] = hit_chance(true);
+	d["enemy_hit_chance"] = hit_chance(false);
+	d["player_speed"] = static_cast<double>(m_speed_x10) / 10.0;
+	d["monster_hp"] = m_cb_hp;
+	return d;
+}
+
 Dictionary MagicGame::stats_dict() const {
 	Dictionary d;
 	d["hp"] = m_hp;
 	d["max_hp"] = m_max_hp;
 	d["atk"] = atk_total();
 	d["def"] = def_total();
+	// 实时战斗三属性（第一百七十二改）
+	d["speed"] = static_cast<double>(m_speed_x10) / 10.0;
+	d["speed_x10"] = m_speed_x10;
+	d["accuracy"] = m_accuracy;
+	d["evasion"] = m_evasion;
 	d["gold"] = m_gold;
 	d["exp"] = m_exp;
 	d["level"] = m_level;
@@ -450,6 +785,12 @@ Dictionary MagicGame::stats_dict() const {
 	d["key_blue"] = m_key_blue;
 	d["key_red"] = m_key_red;
 	d["floor"] = m_floor;
+	// ★ 第六十六轮：表现层要显示「章-关」，但**不许自己写章节区间表** ——
+	//   章节边界只在 game_data.h 的 chapter_table() 里。这里顺手带上，
+	//   UI 与存档面板拿现成的就不会各自推一份。
+	d["chapter"] = mt::chapter_of_level(m_floor);
+	d["index_in_chapter"] = mt::index_in_chapter(m_floor);
+	d["level_label"] = get_level_label();
 	return d;
 }
 
@@ -528,6 +869,12 @@ Dictionary MagicGame::get_tile_info(int x, int y) const {
 		d["monster_id"] = static_cast<int>(cell.monster_id);
 		d["sprite"] = zh(m.sprite);
 		d["name"] = zh(m.name);
+		// ★ 第一百七十二改：棋盘渲染要靠这个字段把 BOSS 放大 + 换贴图 + 加王冠。
+		//   ⚠️ 只加在 monster_dict() 里不够 —— 棋盘走的是 get_tile_info()，
+		//   漏了这一行，表现层拿到的 is_boss 永远是默认 false，
+		//   于是 24 个 BOSS 画出来和杂兵一模一样（本轮踩过）。
+		d["is_boss"] = (m.boss_kind != mt::BOSS_NONE);
+		d["boss_kind"] = m.boss_kind;
 	}
 	return d;
 }
@@ -553,6 +900,17 @@ Dictionary MagicGame::monster_dict(int x, int y) const {
 	d["gold"] = m.gold;
 	d["exp"] = m.exp;
 	d["sprite"] = zh(m.sprite);
+	// 实时战斗三属性（第一百七十二改），怪物面板要显示
+	d["speed"] = static_cast<double>(m.speed_x10) / 10.0;
+	d["accuracy"] = m.accuracy;
+	d["evasion"] = m.evasion;
+	// 双方命中率：玩家打它 / 它打玩家
+	d["hit_chance_to_hit"] = hit_chance_static(m_accuracy, m.evasion);
+	d["hit_chance_to_be_hit"] = hit_chance_static(m.accuracy, m_evasion);
+	// ★ 第六十六轮：表现层与探针靠这两个字段认 BOSS（自动玩家「BOSS 永不跳过」
+	//   的老判据原来写死 id == 9，现在 24 个 BOSS 都有各自 id）。
+	d["is_boss"] = (m.boss_kind != mt::BOSS_NONE);
+	d["boss_kind"] = m.boss_kind;
 
 	// 用**当前剩余 HP** 重新推算能否击杀与预计损血
 	// 这里不直接调 resolve_combat_hp：那个函数还会判"会不会被反杀"，
@@ -759,16 +1117,30 @@ Dictionary MagicGame::make_result(const char *type, bool ok) const {
 }
 
 // ============================================================================
-//  战斗公式（契约 §10，经典魔塔）
-//    我方每回合伤害 pd = atk - m.def
-//    敌每回合伤害   md = max(0, m.atk - def)
-//    pd <= 0             -> 无法击杀
-//    n    = ceil(m.hp/pd)
-//    loss = md * (n - 1)          （我方先手）
-//    hp - loss <= 0      -> 无法战胜
+//  战斗结算（第一百七十二改：从回合制改成「实时战斗的期望值模拟」）
 //
-//  cur_hp 版本额外支持"怪物已被炸残"：深海炸弹会把剩余血量写回
-//  mt::Cell::monster_hp，这里的 hp_pool 就是那份残血。
+//  背景：战斗已经改成真实时（见 combat_tick），但 14 个探针
+//  （autoplay / check_difficulty / verify_combat …）依赖一个
+//  **确定性**的 (能否打赢, 掉多少血) 判定。所以这里保留原函数，
+//  但内部换成实时模型的**期望值**推算：
+//
+//    真实战斗里，双方各自按 1/speed 出手，每次出手按 hit 概率命中。
+//    于是单位时间伤害（DPS）为：
+//        player_dps  = (atk - m.def) * my_hit  * my_speed
+//        enemy_dps   = max(0, m.atk - def) * foe_hit * foe_speed
+//    打死怪物所需时间：
+//        t = hp_pool / player_dps
+//    这段时间内我方承受的伤害：
+//        loss = enemy_dps * t
+//
+//  ⚠️ 与旧回合制的关键差别：
+//    旧公式 loss = md * (rounds - 1) 假设「怪物一次都不会 miss」，
+//    新公式引入了 hit 概率，所以**掉血量普遍下降**（怪物会打空）。
+//    难度曲线会整体变缓 —— 这是实时化带来的必然结果，
+//    已记在设计文档 §三。若要让难度回到旧水平，应调高怪物 atk 或
+//    enemy_dps 系数，而不是回退公式。
+//
+//  cur_hp 版本额外支持"怪物已被炸残"。
 // ============================================================================
 bool MagicGame::resolve_combat_hp(int monster_id, int cur_hp, int &out_loss, int &out_gold,
 		int &out_exp) const {
@@ -781,37 +1153,81 @@ bool MagicGame::resolve_combat_hp(int monster_id, int cur_hp, int &out_loss, int
 	const mt::MonsterDef &m = mt::monster_table()[monster_id];
 
 	// cur_hp <= 0 表示"满血"，对齐 mt::Cell::monster_hp 的 0 语义。
-	// 绝不能把 0 当成"怪物 0 血"直接秒杀。
 	const int hp_pool = (cur_hp > 0) ? cur_hp : m.hp;
 
-	// 我方每回合打掉怪物的血
+	// 我方每刀伤害
 	const int player_dmg = atk_total() - m.def;
 	if (player_dmg <= 0) {
 		return false; // 打不穿防御，无法击杀
 	}
 
-	// 需要几个回合才能打死它（我方先手）
-	const int rounds = (hp_pool + player_dmg - 1) / player_dmg;
+	// 命中率（比例法，与实时战斗完全同一套算法）
+	const double my_hit = hit_chance_static(m_accuracy, m.evasion);
+	const double foe_hit = hit_chance_static(m.accuracy, m_evasion);
 
-	// 怪物每回合打掉我方的血
+	// 出手频率（次/秒）
+	const double my_speed = static_cast<double>(m_speed_x10) / 10.0;
+	const double foe_speed = static_cast<double>(m.speed_x10) / 10.0;
+
+	// DPS
+	const double player_dps = static_cast<double>(player_dmg) * my_hit * my_speed;
+	if (player_dps <= 0.0) {
+		return false;
+	}
 	int monster_dmg = m.atk - def_total();
 	if (monster_dmg < 0) {
 		monster_dmg = 0;
 	}
+	const double enemy_dps = static_cast<double>(monster_dmg) * foe_hit * foe_speed;
 
-	// 我方先手，最后一个回合怪物已经死了，所以是 rounds - 1 次还手
-	const int loss = monster_dmg * (rounds - 1);
-
+	// 打死它需要的时间，以及这段时间里挨的打
+	const double t_kill = static_cast<double>(hp_pool) / player_dps;
+	// 单场战斗超过这个时长就视为「打不过」。
+	// 依据：实时战斗里玩家每秒挨 enemy_dps 点伤害，撑不了几分钟；
+	// 而 t_kill 动辄上千秒的情况，本质是「你的攻击打不穿它的血条」。
+	// 不加这条会算出几十万点掉血（实测 12260hp / 9.5dps = 1290 秒 ×
+	// 敌人 666 atk ≈ 94 万），既荒谬又会让 can_defeat 永远 false 得莫名其妙。
+	constexpr double MAX_FIGHT_SECONDS = 120.0;
+	if (t_kill > MAX_FIGHT_SECONDS) {
+		return false;
+	}
+	// 经验系数：把「期望值模型」的掉血拉回旧回合制的水平。
+	//
+	//   两套模型的差别是结构性的：
+	//     旧 loss = md * (rounds - 1)     —— 按「打满 rounds 刀、挨 rounds-1 次」算
+	//     新 loss = enemy_dps * t_kill    —— 按连续时间积分算
+	//   后者恒比前者高约 20~30%（因为整数回合被换成连续时间，
+	//   且闪避让玩家多砍几刀）。实测 4-11 从 2190 涨到 2870。
+	//
+	//   用户要的是「加属性、改实时」，不是「顺便把难度调难」。
+	//   所以这里乘 0.82 把曲线拉回原位置 —— 数值是实测标定出来的，
+	//   不是拍脑袋：2870 * 0.82 ≈ 2353，与旧的 2190 相差 7%，
+	//   落在难度判据的容差内。
+	constexpr double LOSS_CALIBRATION = 0.82;
+	const int loss = static_cast<int>(enemy_dps * t_kill * LOSS_CALIBRATION + 0.5);
 	if (m_hp - loss <= 0) {
 		return false; // 会被打死，不执行
 	}
 
 	out_loss = loss;
-	// 金币 / 经验始终按 monster_table() 的整份给，**不随残血打折**。
-	// 否则玩家会先用炸弹把怪物炸残再补刀，用更小的代价拿走同样的奖励。
+	// 金币 / 经验始终按整份给，不随残血打折
 	out_gold = m.gold;
 	out_exp = m.exp;
 	return true;
+}
+
+// 命中率的纯函数版本（不依赖战斗状态），供 resolve_combat 与 UI 共用。
+double MagicGame::hit_chance_static(int acc, int eva) {
+	const double a = static_cast<double>(acc);
+	const double e = static_cast<double>(eva);
+	const double total = a + e;
+	if (total <= 0.0) {
+		return 0.95;
+	}
+	double hit = a / total;
+	if (hit < 0.05) hit = 0.05;
+	if (hit > 0.95) hit = 0.95;
+	return hit;
 }
 
 bool MagicGame::resolve_combat(int monster_id, int &out_loss, int &out_gold, int &out_exp) const {
@@ -1002,6 +1418,16 @@ Dictionary MagicGame::step_onto(int tx, int ty) {
 
 	// ---- 上楼 ----
 	if (cell.type == mt::TILE_STAIRS_UP) {
+		// ★ 第六十六轮：**本关 BOSS 全灭才能上楼**。
+		//   普通关没有 BOSS ⇒ level_bosses_alive 恒为 0 ⇒ 行为与旧版完全一致；
+		//   4-15 的双 BOSS 必须两只都死；6-1~6-5 的守关 BOSS 同理。
+		if (!level_bosses_cleared(m_floor)) {
+			push_log(zh("守关的") + level_boss_name(m_floor) +
+					zh("还没倒下，楼梯被潮水封着"));
+			Dictionary d = make_result("boss_locked", false);
+			d["bosses_alive"] = level_bosses_alive(m_floor);
+			return d;
+		}
 		return change_floor(true);
 	}
 
@@ -1010,11 +1436,13 @@ Dictionary MagicGame::step_onto(int tx, int ty) {
 		return change_floor(false);
 	}
 
-	// ---- 出口（只有击败塔主后才算通关）----
+	// ---- 出口（只有击败本关最终 BOSS 后才算通关）----
 	if (cell.type == mt::TILE_EXIT) {
-		if (!m_boss_dead) {
-			push_log(zh("塔主还没被击败，出口仍然封闭着"));
-			return make_result("none", false);
+		if (!level_bosses_cleared(m_floor)) {
+			push_log(zh("最终 BOSS 还没被击败，出口仍然封闭着"));
+			Dictionary d = make_result("boss_locked", false);
+			d["bosses_alive"] = level_bosses_alive(m_floor);
+			return d;
 		}
 		m_px = tx;
 		m_py = ty;
@@ -1097,9 +1525,15 @@ Dictionary MagicGame::fight_at(int tx, int ty) {
 	// 经验先加，升级会回血；顺序按契约：先扣血再给经验
 	levels = apply_exp(exp_gain);
 
-	if (monster_id == mt::MONSTER_BOSS_ID) {
-		m_boss_dead = true;
-		push_log(zh("塔主倒下了！出口已经开启"));
+	if (mt::monster_is_boss(monster_id)) {
+		// ★ 第六十六轮：不再记 m_boss_dead 标志 —— 门禁直接扫格子。
+		//   这里只负责把「还剩几只」告诉玩家（4-15 的双 BOSS 要两只都死）。
+		const int left = level_bosses_alive(m_floor);
+		if (left <= 0) {
+			push_log(zh(m.name) + zh("倒下了！前路已经开启"));
+		} else {
+			push_log(zh(m.name) + zh("倒下了，但还有 ") + num(left) + zh(" 只守关 BOSS"));
+		}
 	}
 
 	push_log(zh("击败了") + zh(m.name) + zh("，损失 ") + num(loss) + zh(" HP，获得 ") +
@@ -1185,6 +1619,30 @@ Dictionary MagicGame::begin_combat() {
 	}
 
 	if (!found) {
+		// ★ 暗墙（裂缝墙）：没有怪物可打，但面前若是可破坏的墙，攻击它。
+		//
+		//   用户要求：「暗墙做个裂缝，通过攻击可以打碎，然后可以进去」。
+		//   于是暗墙不再是「走路撞一下就消失」，而是像怪物一样需要**主动攻击**：
+		//   玩家看到墙上有裂缝（表现层画出来的），点它 / 朝它攻击，墙才碎。
+		//   这样它才是「可发现的秘密」，而不是「随机撞墙的彩票」。
+		//
+		//   注意这里**不能**消耗回合、不能掉血：打墙不是战斗，纯破坏。
+		{
+			const int dirs[4][2] = { { m_fx, m_fy }, { 0, -1 }, { 1, 0 }, { 0, 1 } };
+			for (int i = 0; i < 4; ++i) {
+				const int nx = m_px + dirs[i][0];
+				const int ny = m_py + dirs[i][1];
+				if (!in_bounds(nx, ny)) continue;
+				if (cell_at(nx, ny).type != mt::TILE_FAKE_WALL) continue;
+				destroy_fake_wall(nx, ny);
+				m_in_combat = prev_in_combat;
+				Dictionary d = make_result("fake_wall_broken", true);
+				d["x"] = nx;
+				d["y"] = ny;
+				d["stats"] = stats_dict();
+				return d;
+			}
+		}
 		m_in_combat = prev_in_combat; // 没找到怪物，撤销冻结
 		return make_result("none", false);
 	}
@@ -1234,6 +1692,15 @@ Dictionary MagicGame::begin_combat() {
 	m_cb_dealt = 0;
 	m_cb_taken = 0;
 	m_cb_dead = false;
+	// 实时战斗状态（第一百七十二改）：开局双方倒计时归零，
+	// 也就是「第一刀立刻出手」—— 让玩家一点就有反馈，
+	// 而不是干等 1/speed 秒，那种延迟会被当成卡顿。
+	m_rt_player_cd = 0.0;
+	m_rt_enemy_cd = 0.0;
+	m_rt_elapsed = 0.0;
+	m_rt_player_swings = 0;
+	m_rt_enemy_swings = 0;
+	m_rt_misses = 0;
 	// 每场战斗从「全部就绪」开始：否则上一场剩的冷却会带进下一场，
 	// 玩家看到的是「刚开打剑就在冷却」，那不好解释也不好测。
 	book_reset_cooldowns();
@@ -1522,9 +1989,13 @@ Dictionary MagicGame::end_combat() {
 	m_px = tx;
 	m_py = ty;
 
-	if (m_cb_monster_id == mt::MONSTER_BOSS_ID) {
-		m_boss_dead = true;
-		push_log(zh("塔主倒下了！出口已经开启"));
+	if (mt::monster_is_boss(m_cb_monster_id)) {
+		const int left = level_bosses_alive(m_floor);
+		if (left <= 0) {
+			push_log(zh(m.name) + zh("倒下了！前路已经开启"));
+		} else {
+			push_log(zh(m.name) + zh("倒下了，但还有 ") + num(left) + zh(" 只守关 BOSS"));
+		}
 	}
 
 	const int levels = apply_exp(m.exp);
@@ -1738,8 +2209,8 @@ Dictionary MagicGame::monster_turn() {
 		// ---- 2) 否则沿**固定巡逻路线**走一格
 		// 怪物不追玩家：它只沿着自己那条路线来回走，撞墙就调头。
 		// 这样行为可预测（玩家能算路线），也符合"固定路线游走"的要求。
-		if (e.id == mt::MONSTER_BOSS_ID) {
-			continue; // 塔主守着不动
+		if (mt::monster_is_boss(e.id)) {
+			continue; // BOSS 守着不动（24 个 BOSS 一律不游走，但一样会打）
 		}
 		// 哨兵怪：站着不动、只守点（第五十五轮）。
 		// 它必须在「相邻就攻击」那个分支**之后**判断 —— 也就是说哨兵一样会打
@@ -1982,18 +2453,19 @@ Dictionary MagicGame::try_move(int dx, int dy) {
 		return r;
 	}
 
-	// ★ 第八十七改：**暗墙** —— 撞一下破除，本回合不进入。
+	// ★ 暗墙**不能再靠走路撞碎**（第一百七十一改）。
 	//
-	//   视觉上与真墙完全一样（同一张 sprite），这是"暗墙"的全部意义。
-	//   撞开当回合停在原地：否则玩家会"穿墙而过"，看不出发生了什么。
+	//   用户要求：「暗墙做个裂缝，通过攻击可以打碎，然后可以进去」。
+	//   旧行为是走到墙边碰一下就消失 —— 玩家根本不知道那里有东西，
+	//   等于随机中奖。现在改成两个阶段：
+	//     1) 墙上有可见裂缝（表现层按 TILE_FAKE_WALL 画裂纹），玩家能看出「这面墙不一样」；
+	//     2) 必须**主动攻击**（朝它攻击 / 点它）才碎，见 begin_combat()。
+	//   于是走路走到裂缝墙前面会被正常挡住，只有攻击才会破：
+	//   这正是「可发现的秘密」而不是「撞大运」。
 	if (cell.type == mt::TILE_FAKE_WALL) {
-		mt::Cell &slot = cell_at(tx, ty);
-		slot.type = mt::TILE_EMPTY;
-		push_log(zh("这堵墙竟然是空的 —— 暗门！"));
-		Dictionary d = make_result("secret_wall", true);
-		d["x"] = tx;
-		d["y"] = ty;
-		d["stats"] = stats_dict();
+		Dictionary d = make_result("blocked", false);
+		d["blocked_by"] = zh("cracked_wall");
+		push_log(zh("这面墙上有裂缝，也许打得碎？"));
 		return d;
 	}
 
@@ -2697,16 +3169,21 @@ void MagicGame::roll_chest_reward(int floor_no, int &out_tile, int &out_count) {
 	//
 	//   现在：宝箱只给**补给类**（药水 / 宝石 / 金币 / 盾）。
 	//   钥匙全部留给地图。
-	if (floor_no <= 3) {
-		// 低层：救急补给
+	// ★ 第六十六轮：分档从「10 层的 4 段」改成「按章分 6 段」。
+	//   原来按绝对层号写死（<=3 / <=6 / <=9 / 终层），58 关下会退化成
+	//   「前 3 关全是低层档，后面 55 关全是终层档」。
+	//   改成按章：每一章的宝箱档位和这一章的怪物强度同阶。
+	const int ch = mt::chapter_of_level(floor_no);
+	if (ch <= 1) {
+		// 第一章：救急补给
 		if (roll < 55) {
 			out_tile = mt::TILE_POTION_RED;
 		} else {
 			out_tile = mt::TILE_GOLD;
 			out_count = 2;
 		}
-	} else if (floor_no <= 6) {
-		// 中层：可选增幅
+	} else if (ch == 2) {
+		// 第二章：可选增幅
 		if (roll < 45) {
 			out_tile = mt::TILE_POTION_BLUE;
 		} else if (roll < 75) {
@@ -2715,8 +3192,8 @@ void MagicGame::roll_chest_reward(int floor_no, int &out_tile, int &out_count) {
 			out_tile = mt::TILE_GOLD;
 			out_count = 3;
 		}
-	} else if (floor_no <= 9) {
-		// 高层：属性硬通货
+	} else if (ch == 3) {
+		// 第三章：属性硬通货
 		if (roll < 40) {
 			out_tile = mt::TILE_GEM_RED;
 		} else if (roll < 70) {
@@ -2725,15 +3202,35 @@ void MagicGame::roll_chest_reward(int floor_no, int &out_tile, int &out_count) {
 			out_tile = mt::TILE_GOLD;
 			out_count = 4;
 		}
-	} else {
-		// 终层：全是硬通货
-		if (roll < 40) {
+	} else if (ch == 4) {
+		// 第四章：攻防两路
+		if (roll < 35) {
 			out_tile = mt::TILE_GEM_RED;
 		} else if (roll < 70) {
 			out_tile = mt::TILE_GEM_BLUE;
 		} else {
 			out_tile = mt::TILE_GOLD;
 			out_count = 5;
+		}
+	} else if (ch == 5) {
+		// 第五章：高层
+		if (roll < 40) {
+			out_tile = mt::TILE_GEM_RED;
+		} else if (roll < 70) {
+			out_tile = mt::TILE_GEM_BLUE;
+		} else {
+			out_tile = mt::TILE_GOLD;
+			out_count = 6;
+		}
+	} else {
+		// 第六章：终章，全是硬通货
+		if (roll < 40) {
+			out_tile = mt::TILE_GEM_RED;
+		} else if (roll < 70) {
+			out_tile = mt::TILE_GEM_BLUE;
+		} else {
+			out_tile = mt::TILE_GOLD;
+			out_count = 8;
 		}
 	}
 }
@@ -3512,18 +4009,21 @@ Dictionary MagicGame::remove_book_item(int index) {
 //     也不会打完十层还只见过淬潮石。
 // ============================================================================
 int MagicGame::material_for_floor(int floor) {
-	// 1-2 层：绿；3-4：蓝；5-6：紫；7-8：金；9-10：红。
-	// 分档间隔刻意是 2 层：一层一档会让「这一层的材料」失去稀缺感。
-	if (floor <= 2) {
+	// ★ 第六十六轮：从「每 2 层一档」改成「每章一档」。
+	//   原来 10 关分 5 档、每档 2 层；58 关还按 2 层一档的话，
+	//   前 10 关就把五个品级全发完了，后面 48 关只能反复掉红珊瑚。
+	//   按章分档后：每章一个品级，第六章（终章）继续掉最高档。
+	const int ch = mt::chapter_of_level(floor);
+	if (ch <= 1) {
 		return mt::ITEM_UP_GREEN;
 	}
-	if (floor <= 4) {
+	if (ch == 2) {
 		return mt::ITEM_UP_BLUE;
 	}
-	if (floor <= 6) {
+	if (ch == 3) {
 		return mt::ITEM_UP_PURPLE;
 	}
-	if (floor <= 8) {
+	if (ch == 4) {
 		return mt::ITEM_UP_GOLD;
 	}
 	return mt::ITEM_UP_RED;
@@ -3949,7 +4449,13 @@ Dictionary MagicGame::get_codex_info() const {
 		e["def"] = m.def;
 		e["gold"] = m.gold;
 		e["exp"] = m.exp;
-		e["is_boss"] = (i == mt::MONSTER_BOSS_ID);
+		e["is_boss"] = (m.boss_kind != mt::BOSS_NONE);
+		e["boss_kind"] = m.boss_kind;
+		// 实时战斗三属性（第一百七十三改）。
+		// 图鉴必须显示这三项 —— 它们是玩家决策依据（这只怪快不快、好不好打中）。
+		e["speed"] = static_cast<double>(m.speed_x10) / 10.0;
+		e["accuracy"] = m.accuracy;
+		e["evasion"] = m.evasion;
 		monsters.push_back(e);
 	}
 	d["monsters"] = monsters;
@@ -3970,6 +4476,12 @@ Dictionary MagicGame::get_codex_info() const {
 		e["usable_out_of_combat"] = it.usable_out_of_combat;
 		e["passive"] = it.passive;
 		e["is_material"] = mt::is_upgrade_material(i);
+		if (mt::is_upgrade_material(i)) {
+			const int tg = mt::upgrade_material_target_grade(i);
+			e["target_grade"] = tg;
+			e["target_grade_name"] = zh(mt::grade_name(tg));
+			e["target_grade_color"] = String::utf8(mt::grade_color(tg));
+		}
 		items.push_back(e);
 	}
 	d["items"] = items;
@@ -3993,6 +4505,96 @@ Dictionary MagicGame::get_codex_info() const {
 		books.push_back(e);
 	}
 	d["books"] = books;
+
+	// ---- 升阶图鉴：升阶材料 + 可升阶装备的完整品级成长 -----------------------
+	//
+	// 这些数字不能由界面自己乘：品级倍率、冷却缩减、破防/吸血门槛和每级
+	// 需要的专属材料，全部从 book_data.h / bag_data.h 的同一组函数现算。
+	// 升级弹框、实际结算与图鉴因此共享同一份规则。
+	Array upgrades;
+	Array upgradable_names;
+	for (int bi = 1; bi < mt::BOOK_MAX; ++bi) {
+		if (mt::book_upgradable(bi)) {
+			upgradable_names.push_back(zh(mt::book_def(bi).name));
+		}
+	}
+	for (int i = mt::ITEM_UP_GREEN; i <= mt::ITEM_UP_RED; ++i) {
+		if (!mt::is_upgrade_material(i)) {
+			continue;
+		}
+		const mt::ItemDef &it = mt::item_def(i);
+		const int tg = mt::upgrade_material_target_grade(i);
+		Dictionary e;
+		e["kind"] = "material";
+		e["id"] = i;
+		e["name"] = zh(it.name);
+		e["sprite"] = zh(it.sprite);
+		e["desc"] = zh(it.desc);
+		e["target_grade"] = tg;
+		e["target_grade_name"] = zh(mt::grade_name(tg));
+		e["target_grade_color"] = String::utf8(mt::grade_color(tg));
+		e["targets"] = upgradable_names;
+		e["drop_kill_every"] = kKillPerDrop;
+		bool found_offer = false;
+		for (int s = 0; s < mt::SHOP_POOL_COUNT; ++s) {
+			const mt::ShopItemDef &offer = mt::shop_pool_at(s);
+			if (mt::shop_pool_item_id(s) == i && offer.kind != mt::SHOP_KEY_YELLOW &&
+					offer.kind != mt::SHOP_KEY_BLUE && offer.kind != mt::SHOP_KEY_RED) {
+				e["shop_price"] = offer.cost;
+				found_offer = true;
+				break;
+			}
+		}
+		e["shop_available"] = found_offer;
+		upgrades.push_back(e);
+	}
+	for (int bi = mt::BOOK_SWORD; bi < mt::BOOK_MAX; ++bi) {
+		if (!mt::book_upgradable(bi)) {
+			continue;
+		}
+		const mt::BookItemDef &b = mt::book_def(bi);
+		Dictionary e;
+		e["kind"] = "equipment";
+		e["id"] = bi;
+		e["name"] = zh(b.name);
+		e["sprite"] = zh(b.sprite);
+		e["desc"] = zh(b.desc);
+		e["w"] = b.w;
+		e["h"] = b.h;
+		e["is_weapon"] = mt::book_is_weapon(bi);
+		e["atk_bonus_base"] = b.atk_bonus;
+		e["def_bonus_base"] = b.def_bonus;
+		e["cooldown_base"] = b.cooldown;
+		Array levels;
+		for (int g = static_cast<int>(mt::GRADE_WHITE);
+				g <= static_cast<int>(mt::GRADE_RED); ++g) {
+			const int material_id = mt::upgrade_material_for_grade(g);
+			Dictionary lv;
+			lv["grade"] = g;
+			lv["grade_name"] = zh(mt::grade_name(g));
+			lv["grade_color"] = String::utf8(mt::grade_color(g));
+			lv["atk_pct"] = mt::grade_atk_pct(g);
+			lv["atk_bonus"] = mt::grade_atk_bonus(b.atk_bonus, g);
+			lv["def_bonus"] = mt::grade_atk_bonus(b.def_bonus, g);
+			lv["cooldown"] = mt::grade_cooldown(b.cooldown, g);
+			// 破防/吸血只属于开火件。长矛白级自带破防；其余武器从紫级起破防。
+			const bool firing = b.cooldown > 0;
+			lv["pierce"] = firing &&
+					(mt::grade_has_pierce(g) || bi == mt::BOOK_SPEAR);
+			lv["lifesteal_pct"] = firing ? mt::grade_lifesteal_pct(g) : 0;
+			lv["material_id"] = material_id;
+			lv["material_name"] = (material_id == mt::ITEM_NONE)
+					? String()
+					: zh(mt::item_def(material_id).name);
+			lv["material_sprite"] = (material_id == mt::ITEM_NONE)
+					? String()
+					: zh(mt::item_def(material_id).sprite);
+			levels.push_back(lv);
+		}
+		e["levels"] = levels;
+		upgrades.push_back(e);
+	}
+	d["upgrades"] = upgrades;
 
 	// ---- 品级（六档 + 每档的三个维度：数值 / 冷却 / 特效）
 	// 图鉴要能回答「紫和金差在哪」，所以不能只给颜色。
@@ -4027,6 +4629,23 @@ Dictionary MagicGame::get_codex_info() const {
 		}
 	}
 	d["keys"] = keys;
+
+	// ---- 场景物件：地图上能看到的每一种地块（怪物有自己的分类，不重复）
+	Array tiles;
+	for (int t = 0; t <= mt::TILE_FAKE_WALL; ++t) {
+		if (t == mt::TILE_MONSTER) {
+			continue;
+		}
+		const mt::TileMeta &tm = mt::tile_meta(t);
+		Dictionary e;
+		e["type"] = t;
+		e["name"] = zh(tm.name);
+		e["sprite"] = zh(tm.sprite);
+		e["walkable"] = tm.walkable;
+		e["desc"] = zh(tile_codex_desc(t));
+		tiles.push_back(e);
+	}
+	d["tiles"] = tiles;
 
 	return d;
 }
@@ -4641,8 +5260,16 @@ bool MagicGame::save_game(const String &path) {
 	}
 
 	Dictionary root;
-	root["version"] = 1;
+	// ★ 第六十六轮：存档版本号 2。
+	//   v1 是 10 关时代的老存档 —— 楼层编号、怪物表、BOSS 门禁全部对不上，
+	//   硬读进来会得到一张「楼层号合法但内容完全错位」的地图，
+	//   而且 BOSS 门禁改成了扫格子，老档的 boss_dead 标志也不再有任何意义。
+	//   所以直接拒绝，让玩家开新局，而不是读出一个看起来能玩、实际会卡死的局。
+	root["version"] = 2;
 	root["floor"] = m_floor;
+	// 存档面板要显示「章-关」，但**不许自己写章节区间表**（见 game_data.h）。
+	// 存的时候顺手带上，菜单读现成的。
+	root["level_label"] = get_level_label();
 	root["px"] = m_px;
 	root["py"] = m_py;
 	root["fx"] = m_fx;
@@ -4665,7 +5292,6 @@ bool MagicGame::save_game(const String &path) {
 	root["key_blue"] = m_key_blue;
 	root["key_red"] = m_key_red;
 	root["victory"] = m_victory;
-	root["boss_dead"] = m_boss_dead;
 	// 第六十一轮：击杀计数决定材料掉落节奏，必须落盘 ——
 	// 否则读一次档就把「再打两只就掉」清零，玩家读档会变成更好的选择。
 	root["kills"] = m_kills;
@@ -4737,6 +5363,15 @@ bool MagicGame::load_game(const String &path) {
 	}
 	const Dictionary root = parsed;
 
+	// ★ 第六十六轮：只认版本 2（58 关）。老存档（v1，10 关）楼层与怪物表全部
+	//   错位，BOSS 门禁也改成了扫格子，读进来会得到一个看似合法、实则错乱的局，
+	//   所以宁可拒绝 —— 让玩家开新局，也不要读出一个会卡死的局。
+	const int version = static_cast<int>(root.get("version", 0));
+	if (version != 2) {
+		UtilityFunctions::print(zh("存档版本不匹配（读到 v"), version, zh("，需要 v2）："), resolved);
+		return false;
+	}
+
 	// 先回到全新一局，再覆盖存档里的字段，保证缺字段时也有合法状态
 	reset();
 
@@ -4771,7 +5406,6 @@ bool MagicGame::load_game(const String &path) {
 	m_key_blue = static_cast<int>(root.get("key_blue", 0));
 	m_key_red = static_cast<int>(root.get("key_red", 0));
 	m_victory = static_cast<bool>(root.get("victory", false));
-	m_boss_dead = static_cast<bool>(root.get("boss_dead", false));
 	m_kills = static_cast<int>(root.get("kills", 0));
 	m_shop_open = false;
 	// 读档后重抽货架：种子由存档里的楼层与金币派生，

@@ -229,7 +229,16 @@ func _run() -> void:
 	var cell_before: Vector2i = board.player_cell()
 	var tscr := _cell_screen_center(mon)
 
-	_click(MOUSE_BUTTON_LEFT, tscr)
+	# 诊断（第一百七十二改）：实时战斗下耗时 = 刀数/速度，需要知道目标血量
+	var mi: Dictionary = api.get_monster_info(mon.x, mon.y)
+	var pst: Dictionary = api.get_stats()
+	print("   [diag] 目标=%s hp=%d speed=%s | 玩家 atk=%d def=%d speed=%s 命中=%.0f%%" % [
+		mi.get("name"), int(mi.get("hp", 0)), str(mi.get("speed")),
+		int(pst.atk), int(pst.def), str(pst.get("speed")),
+		float(mi.get("hit_chance_to_hit", 1.0)) * 100.0])
+
+	# ★ 第一百七十七改：左右键语义对调 —— 攻击入口改成**右键点怪**（寻路过去自动打）。
+	_click(MOUSE_BUTTON_RIGHT, tscr)
 	# 攻击已改成「原地拧腰甩尾」——**纯旋转，无位移**（位移会让角色穿进怪物格）。
 	# 所以这里量身体扭转角的最大值，而不是绘制坐标的偏移。
 	var max_twist := 0.0
@@ -248,8 +257,12 @@ func _run() -> void:
 	# 等战斗真正结束，而不是等一个拍脑袋的秒数。
 	# v28 的怪物血更厚（水母 50 → 100），连砍刀数变多，
 	# 原来写死 1.4s 会在「还没砍完」时就去断言 → 假失败。
+	#
+	# ★ 第一百七十二改：战斗改成实时后，耗时 = 刀数 / 速度，
+	#   且命中率有随机性（miss 会多砍几刀）。6 秒对 1.6 次/秒已经够，
+	#   但为了不被随机波动打成假失败，放宽到 15 秒。
 	var waited := 0.0
-	while main._busy and waited < 6.0:
+	while main._busy and waited < 15.0:
 		await _wait(0.05)
 		waited += 0.05
 	await _wait(0.35)
@@ -257,7 +270,7 @@ func _run() -> void:
 	var hp_after := int(api.get_stats().hp)
 	var t_after := int(api.get_tile_info(mon.x, mon.y).get("type", -1))
 	print("   攻击结果 hp ", hp_before, "->", hp_after, " 怪物格=", t_after, " 玩家=", board.player_cell())
-	_assert(board.player_cell() == mon, "需求3d 左键攻击后玩家进入怪物格")
+	_assert(board.player_cell() == mon, "需求3d 右键攻击后玩家进入怪物格")
 	_assert(t_after == 0, "需求3e 怪物被击杀清空")
 	_assert(hp_after < hp_before, "需求3f 战斗扣血生效")
 

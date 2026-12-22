@@ -772,8 +772,72 @@ func _draw_tile(origin: Vector2, cell: Vector2i, info: Dictionary, t: int, fx: V
 			return
 		1:  # 墙
 			_draw_wall(rect, info, anim_alpha, cell.x * 11 + cell.y)
+		22: # 暗墙（裂缝墙）：画成墙 + 可见裂纹
+			_draw_wall(rect, info, anim_alpha, cell.x * 11 + cell.y)
+			_draw_crack(rect, anim_alpha, cell.x * 11 + cell.y)
 		_:
 			_draw_object(rect, info, t, anim_alpha * 1.0, anim_tint)
+
+
+## 给「裂缝墙」（TILE_FAKE_WALL）画裂纹。
+## 用户要求：「暗墙做个裂缝，通过攻击可以打碎，然后可以进去」。
+## 以前暗墙和真墙用同一张贴图、完全看不出区别，玩家只能靠走路乱撞；
+## 现在改成：裂纹**能看见**（提示这里有东西），但必须**主动攻击**才碎。
+##
+## 裂纹用固定种子生成，保证同一格每次重绘位置一致（不能用随机，否则会闪）。
+func _draw_crack(rect: Rect2, a: float, seed_key: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_key * 2654435761
+	# 从中心向三个方向裂开，末端带分叉 —— 三条主纹够读出"这墙要塌了"
+	var c := rect.get_center()
+	var reach := rect.size.x * 0.42
+	for i in 3:
+		var ang := rng.randf_range(-PI, PI)
+		var length := reach * rng.randf_range(0.65, 1.0)
+		var end := c + Vector2(cos(ang), sin(ang)) * length
+		# 主裂纹：偏亮的缝，深色描边让它在深色墙上也能看见
+		draw_line(c, end, Color(0.06, 0.10, 0.12, 0.85 * a), 2.6)
+		draw_line(c, end, Color(0.72, 0.86, 0.90, 0.55 * a), 1.1)
+		# 分叉
+		var mid := c.lerp(end, rng.randf_range(0.45, 0.7))
+		var bang := ang + rng.randf_range(-0.9, 0.9)
+		draw_line(mid, mid + Vector2(cos(bang), sin(bang)) * length * 0.35,
+			Color(0.06, 0.10, 0.12, 0.75 * a), 1.8)
+
+
+## BOSS 脚下的暗影：让它「站」在地面上，和漂浮的杂兵拉开层次。
+func _draw_under_glow(rect: Rect2, a: float) -> void:
+	var c := rect.get_center()
+	var rx := rect.size.x * 0.36
+	var ry := rect.size.y * 0.16
+	var pts := PackedVector2Array()
+	for i in 16:
+		var t := TAU * float(i) / 16.0
+		pts.append(c + Vector2(cos(t) * rx, sin(t) * ry + rect.size.y * 0.34))
+	draw_colored_polygon(pts, Color(0.02, 0.06, 0.09, 0.55 * a))
+
+
+## BOSS 头顶的王冠标记：纯几何，不依赖美术资源。
+##
+## 为什么还要这个：单靠「换贴图 + 放大」在缩略拼图里仍然不够醒目，
+## 王冠是三段直线折出的尖顶，缩到 100px 也一眼能认出「这是关底」。
+func _draw_boss_marker(rect: Rect2, a: float) -> void:
+	var top := rect.position.y - rect.size.y * 0.06
+	var w := rect.size.x * 0.34
+	var cx := rect.get_center().x
+	var h := rect.size.y * 0.16
+	var gold := Color(0.98, 0.82, 0.35, a)
+	var pts := PackedVector2Array([
+		Vector2(cx - w * 0.5, top + h),
+		Vector2(cx - w * 0.5, top),
+		Vector2(cx - w * 0.17, top + h * 0.45),
+		Vector2(cx, top - h * 0.15),
+		Vector2(cx + w * 0.17, top + h * 0.45),
+		Vector2(cx + w * 0.5, top),
+		Vector2(cx + w * 0.5, top + h),
+	])
+	draw_colored_polygon(pts, gold)
+	draw_polyline(pts + PackedVector2Array([pts[0]]), Color(0.35, 0.22, 0.05, a), 1.4)
 
 
 func _draw_wall(rect: Rect2, info: Dictionary, a: float, tint_key: int = 0) -> void:
@@ -798,13 +862,27 @@ func _draw_wall(rect: Rect2, info: Dictionary, a: float, tint_key: int = 0) -> v
 
 func _draw_object(rect: Rect2, info: Dictionary, t: int, a: float, tint: Color) -> void:
 	var sprite := String(info.get("sprite", ""))
+	# ★ BOSS 画成 1.45 格 + 脚下暗影 + 头顶王冠，压住旁边两格 —— 「比普通怪大一圈」
+	#   是最直接的等级感。贴图用怪物自己的（82 只各有专属精灵），缺图才退回 boss.png。
+	var is_boss := bool(info.get("is_boss", false))
 	var tex := SpriteLib.tex(sprite) if not sprite.is_empty() else null
+	if tex == null and is_boss:
+		tex = SpriteLib.tex("boss")
 	var modulate := Color(tint.r, tint.g, tint.b, tint.a * a)
 
 	if tex != null:
 		# 物件略内缩，读起来像「摆在地面上的东西」
 		var inset := rect.grow(-3.0)
+		if is_boss:
+			# 放大到 1.45 格：向四周扩出去，视觉上压住相邻格。
+			# 用 grow 而不是改 rect.size，是为了保持格中心不动（否则会偏心）。
+			var grow_by := inset.size.x * 0.45 * 0.5
+			inset = inset.grow(grow_by)
+			# 脚下加一圈暗影，让它"站"在地面上而不是浮着
+			_draw_under_glow(inset, a)
 		draw_texture_rect(tex, inset, false, modulate)
+		if is_boss:
+			_draw_boss_marker(inset, a)
 		return
 
 	# ---------- 缺图占位 ----------

@@ -245,6 +245,22 @@ func _any_panel_open() -> bool:
 	return _menu_open() or _shop.is_open() or _dialogue.is_open()
 
 
+## 鼠标点在「合成/升阶浮层」矩形内吗？（第一百七十八改）
+##
+## 浮层挪到屏幕中央后盖在棋盘上，而 `_input` 会把棋盘上的点击全吃掉
+## （拿去攻击/寻路）。所以这里先判断一次：点在浮层上 → 不拦截，
+## 让事件正常落到浮层的按钮 / 关闭处理上。
+func _craft_overlay_hit(global_pos: Vector2) -> bool:
+	if _book == null:
+		return false
+	if not _book.has_method("is_craft_open") or not bool(_book.call("is_craft_open")):
+		return false
+	var box: Control = _book.get("_craft_box")
+	if box == null or not box.visible:
+		return false
+	return box.get_global_rect().has_point(global_pos)
+
+
 func _menu_open() -> bool:
 	return _menu != null and _menu.call("is_open")
 
@@ -399,7 +415,7 @@ func _boot() -> void:
 		if _book.has_method("close"):
 			_book.call("close")
 
-	_topbar.set_floor(int(_last_stats.get("floor", 1)))
+	_topbar.set_level_label(String(_last_stats.get("level_label", "1-1")))
 	# 第五十八轮（用户 m00635/m00731）：书页下半改成道具袋 + 全拖拽，右键改成查看怪物信息，
 	# 所以这两句提示都得跟着改 —— 顶栏是玩家唯一会读的操作说明，写错了比没有更糟。
 	# 第六十轮（用户 m02503 需求 4）：书页本身也能拖、能右键旋转，右键的语义再加一种。
@@ -619,7 +635,8 @@ func _collect_slots() -> void:
 		var p := _save_path(i)
 		paths.append(p)
 		var exists := false
-		var info := {"slot": i, "exists": false, "floor": 1, "level": 1, "playtime": ""}
+		var info := {"slot": i, "exists": false, "floor": 1, "level": 1,
+				"level_label": "?", "playtime": ""}
 		if _api != null and _api.has_save(p):
 			exists = true
 			# 只有「真的有这个档」才去读，避免为每个空槽付一次解析成本。
@@ -628,6 +645,7 @@ func _collect_slots() -> void:
 			var meta := _read_save_meta(p)
 			info["floor"] = int(meta.get("floor", 1))
 			info["level"] = int(meta.get("level", 1))
+			info["level_label"] = String(meta.get("level_label", "?"))
 			info["playtime"] = String(meta.get("playtime", ""))
 		elif not exists:
 			info["exists"] = false
@@ -651,6 +669,9 @@ func _read_save_meta(path: String) -> Dictionary:
 	return {
 		"floor": int(doc.get("floor", 1)),
 		"level": int(doc.get("level", 1)),
+		# 「章-关」标签由 C++ 存档时写好（见 save_game）。老档没有这个键，
+		# 存档版本号又不被接受（v1 会被 load_game 拒掉），所以这里不做兜底推算。
+		"level_label": String(doc.get("level_label", "?")),
 		"playtime": "",
 	}
 
@@ -1277,6 +1298,15 @@ func _rebuild_auto_path() -> void:
 	else:
 		# 目标格走不进去（怪/门/商店…），那就走到它旁边
 		var near := _nearest_adjacent_to(start, _auto_target)
+		if near == start:
+			# ★ 已经站在目标旁边了（第一百八十二改）。
+			#   以前这里走 `_bfs_path(start, near)`，而 `_bfs_path` 对
+			#   `from == to` 直接返回空 → 被当成「走不过去」，于是
+			#   `_auto_target` 被清空 —— 表现为「右键点相邻的怪毫无反应」，
+			#   而且只有在玩家已经贴身时才复现（远处点怪是能走的）。
+			#   保持空路径、保留 `_auto_target`：`_poll_auto_walk` 的
+			#   「tgt_type == 15 且相邻」分支会立刻触发战斗。
+			return
 		if near.x >= 0:
 			_auto_path = _bfs_path(start, near)
 		if _auto_path.is_empty():
@@ -1497,11 +1527,23 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 
-	# 只处理棋盘区域内的点击；点在 HUD / 面板上时不拦截
+	# ★ 第一百七十七改：左右键语义对调（用户要求）
+	#
+	#   右键点怪物 → 自动寻路走到它旁边 → 持续攻击（走一步打一步）
+	#   左键点怪物 → 查看这只怪的信息（左栏怪物信息面板）
+	#   右键点空地 → 自动寻路（原样保留）
+	#
+	#   以前是反的：左键点相邻怪 = 立即攻击；右键点怪 = 只查看不寻路。
+	#   用户明确要求「右键点到敌人时，可以走过去一直攻击」，
+	#   并确认「左键查看信息」+「探针同步更新」。
+	#
+	# ★ 第一百七十八改：合成/升阶浮层挪到屏幕中央后落在棋盘上方，
+	#   主输入必须**放行**落在浮层上的点击，否则「合成」按钮收不到 ——
+	#   实测 2-l-4/5/6 三条断言因按钮点不动而全红。
+	if _craft_overlay_hit(event.position):
+		return
+
 	if event.button_index == MOUSE_BUTTON_LEFT:
-		# ⚠️ 面板检查必须**在 _busy 之前**：战斗演出（_busy=true）时打开背包，
-		# 点卡片是面板自己的事，不能被 _busy 吞掉 —— 不然「被打时喝药」这个
-		# 背包最核心的场景就直接失效了（用户 m16576 第 3 条的诉求）。
 		if _any_panel_open():
 			# 面板开着时左键交给面板自己（推进对话 / 选择商品 / 使用道具）
 			return
@@ -1509,7 +1551,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if _board.get_board_rect().has_point(event.position):
-			_do_mouse_attack(event.position)
+			_do_left_click(event.position)
 			get_viewport().set_input_as_handled()
 		return
 
@@ -1524,23 +1566,14 @@ func _input(event: InputEvent) -> void:
 			return
 		if _end_screen.is_showing():
 			return
-		# 右键分两种语义（第五十八轮，用户 m00635 需求 1 + m00731 选定）：
-		#   · 点在**怪物**身上 → 查看这只怪的信息，**不寻路、不移动**；
-		#   · 点在**其它格**上 → 照旧自动寻路走过去（落点标记那套不变）。
-		#
-		# ⚠️ 这两个语义必须互斥：以前「右键点怪＝走过去打」是寻路循环里
-		#    一段隐式行为（走完路径才在 `_poll_auto_walk` 里触发的），
-		#    如果这里只加「查看信息」而不拦住寻路，右键点怪会**同时**
-		#    弹信息面板并开始走 —— 面板刚开就被寻路的第一步顶掉。
 		if _board.get_board_rect().has_point(event.position):
 			var cell: Vector2i = _board.global_to_cell(event.position)
 			if cell.x >= 0:
 				if not _api.get_monster_info(cell.x, cell.y).is_empty():
-					# 怪物格：只查看，不寻路。把正在进行的自动行走一并取消，
-					# 否则玩家会一边看面板一边被推着走。
-					_auto_target = Vector2i(-1, -1)
-					_auto_path.clear()
-					_do_mouse_inspect(event.position)
+					# 怪物格：寻路过去自动开打（第一百七十七改）。
+					# 到达相邻格后由 _poll_auto_walk 里的「tgt_type == 15」分支
+					# 自动触发 _fight_by_tail —— 不需要额外状态位。
+					_request_auto_walk(cell)
 				else:
 					_request_auto_walk(cell)
 			get_viewport().set_input_as_handled()
@@ -1732,6 +1765,17 @@ func _fight_by_tail(monster_cell: Vector2i, mon: Dictionary) -> void:
 	_busy = true
 
 	var facing: Vector2i = monster_cell - _board.player_cell()
+	# ★ 第一百七十九改：**必须同时把 C++ 侧的朝向也改到这里**。
+	#
+	#   `begin_combat()` 取目标的顺序是「先看 m_px+m_fx, m_py+m_fy，
+	#   没有才四向扫描」。如果只改表现层 `_board.turn_facing()`，
+	#   C++ 的 m_fx/m_fy 还停在上一次移动的方向上 —— 玩家站在两只怪中间、
+	#   点左边那只，而 m_fx 恰好指向右边时，会**打错成右边那只**。
+	#   用户反馈的「攻击前面这个，后面那个却消失了」就是这个。
+	#
+	#   放在这里而不是各个调用方：`_fight_by_tail` 是唯一的开战入口
+	#   （左键/右键/自动寻路都走它），放这一处就不存在「某个调用方忘了同步」。
+	_api.face_to(facing.x, facing.y)
 	_board.turn_facing(facing)
 
 	# ---- 1) 进入战斗（打不过会在这里被拦下，玩家不动）
@@ -1762,46 +1806,81 @@ func _fight_by_tail(monster_cell: Vector2i, mon: Dictionary) -> void:
 		Vector2(0, get_viewport_rect().size.y * 0.11), MtPalette.DANGER, 26)
 	await _wait(0.22)
 
-	# ---- 2) 连续甩尾
+	# ---- 2) 实时战斗循环（第一百七十二改）----
+	#
+	#   旧版是「await 每一刀」的假实时：每刀之间固定等 0.09 秒，
+	#   速度完全由演出代码写死。现在改成真正由时间驱动的实时：
+	#   双方各按 1/speed 的节奏出手，本循环只负责把 C++ 结算出的事件演出来。
+	#
+	#   ⚠️ 循环退出条件必须是「C++ 说战斗结束了」，
+	#   不能用固定次数 —— 速度低时可能要打很久，速度高时几帧就结束。
 	var center: Vector2 = _board_center(monster_cell)
 	var mon_max_hp := int(begin.get("monster_max_hp", 1))
+	var elapsed := 0.0
+	const MAX_COMBAT_SECONDS := 45.0   # 兜底，防止异常情况死循环
+	var swing_i := 0
+	var combat_over := false
+	var delta_prev := 1.0 / 60.0
 
-	for i in range(MAX_SWINGS):
-		var st: Dictionary = _api.combat_strike()
-		if String(st.get("type", "")) != "combat_strike":
+	while elapsed < MAX_COMBAT_SECONDS:
+		# ★ 用**真实经过时间**作为 delta，而不是写死 1/60。
+		#   headless 下 create_timer 精度很差（实测一帧 30~80ms），
+		#   写死 1/60 会让「战斗时间」比真实时间慢好几倍 ——
+		#   表现为探针等 15 秒、战斗其实只推进了 4 秒，永远打不完。
+		var t0 := Time.get_ticks_msec()
+		var events: Array = _api.combat_tick(delta_prev)
+		var spent := float(Time.get_ticks_msec() - t0) / 1000.0
+
+		if events.is_empty():
+			await _wait(1.0 / 60.0)
+			var real_now := Time.get_ticks_msec()
+			delta_prev = maxf(0.001, float(real_now - t0) / 1000.0)
+			elapsed += delta_prev
+			continue
+
+		# 有事件：按真实耗时累加，避免漏计时
+		elapsed += maxf(0.001, spent)
+		delta_prev = maxf(0.001, spent)
+
+		for ev in events:
+			var kind := String(ev.get("kind", ""))
+			match kind:
+				"player_hit":
+					var my_dmg := int(ev.get("dmg", 0))
+					var mon_hp := int(ev.get("monster_hp", 0))
+					_fx.set_enemy_hp_bar(center + Vector2(0, -38), mon_hp, mon_max_hp, mon_name)
+					_board.play_attack(facing, 0.85 + 0.15 * float(swing_i % 3) * 0.2)
+					_board.play_swing(facing, swing_i)
+					_board.shake(4.5, 0.14)
+					_board.flash_cell(monster_cell)
+					_fx.damage_number(my_dmg, center + Vector2(0, -8 - 14.0 * float(swing_i % 3)))
+					swing_i += 1
+				"player_miss":
+					# 打空：只播挥击动画，不弹伤害数字。
+					# ⚠️ damage_number(amount, pos) 只有 **2 个参数**，
+					#   而且 amount<=0 时直接 return —— 传 3 个参数会抛
+					#   "Expected 2 argument(s)" 并中断整个战斗协程，
+					#   表现为打空一次后战斗永远卡住（本轮踩过）。
+					_board.play_attack(facing, 0.85)
+					swing_i += 1
+				"enemy_hit":
+					var enemy_dmg := int(ev.get("dmg", 0))
+					if enemy_dmg > 0:
+						_board.hit_recoil(facing)
+						_board.shake(2.5, 0.10)
+						var pc: Vector2 = _player_center()
+						_fx.damage_number(enemy_dmg, pc + Vector2(0, -10))
+				"enemy_miss":
+					pass
+				"kill", "player_died":
+					# 战斗分出胜负：立刻跳出循环。
+					# ⚠️ 这里必须真的 break —— 只靠 elapsed 上限会让循环
+					#   空转到 45 秒，探针（等 _busy 12 秒）就会全部超时失败。
+					combat_over = true
+
+		if combat_over:
 			break
-
-		var my_dmg := int(st.get("my_damage", 0))
-		var enemy_dmg := int(st.get("enemy_damage", 0))
-		var killed := bool(st.get("killed", false))
-		var mon_hp := int(st.get("monster_hp", 0))
-
-		# 怪物头顶血条（抽一下掉一截，直观看到进度）
-		_fx.set_enemy_hp_bar(center + Vector2(0, -38), mon_hp, mon_max_hp, mon_name)
-
-		# 甩尾动画：身体原地拧腰（不突进）+ 鲸尾横扫弧光（左右交替）
-		_board.play_attack(facing, 0.85 + 0.15 * float(i % 3) * 0.2)
-		_board.play_swing(facing, i)
-
-		# 命中反馈
-		await _wait(0.090)
-		_board.shake(4.5, 0.14)
-		_board.flash_cell(monster_cell)
-		# 伤害数字往上错开一点，避免和上一刀的叠在一起
-		var dmg_offset := Vector2(0, -8 - 14.0 * float(i % 3))
-		_fx.damage_number(my_dmg, center + dmg_offset)
-		await _wait(0.075)
-
-		# 怪物反击
-		if enemy_dmg > 0:
-			_board.hit_recoil(facing)
-			_board.shake(2.5, 0.10)
-			var pc: Vector2 = _player_center()
-			_fx.damage_number(enemy_dmg, pc + Vector2(0, -10))
-
-		if killed:
-			break
-		await _wait(0.05)
+		await _wait(1.0 / 60.0)
 
 	# 清掉血条
 	_fx.clear_enemy_hp_bar()
@@ -1871,6 +1950,21 @@ func _do_interact() -> void:
 ## 左键点了某个格子：
 ##   - 点到怪物，且该怪物就在玩家相邻格 -> 朝它攻击（走 try_move 的完整战斗流程）
 ##   - 点到其他格子 -> 无操作（不自动寻路，避免误触走位）
+##
+## ⚠️ 第一百七十七改之后：**这个函数不再由左键调用**。
+##    左键改成「查看信息」，攻击走「右键点怪 → 寻路 → 自动开打」。
+##    函数本身保留（没有外部调用者，但语义仍然正确），
+##    方便将来加「邻近点一下直接打」的快捷操作。
+##
+## 左键点了棋盘：查看该格信息（第一百七十七改）。
+##
+## 左右键语义对调后，左键不再攻击，统一走「查看」：
+##   · 怪物格 → 左栏怪物信息面板进入查看模式（原 _do_mouse_inspect）
+##   · 其它格 → 飘一个名字提示（原 _do_mouse_inspect 的非怪物分支）
+func _do_left_click(global_pos: Vector2) -> void:
+	_do_mouse_inspect(global_pos)
+
+
 func _do_mouse_attack(global_pos: Vector2) -> void:
 	var cell: Vector2i = _board.global_to_cell(global_pos)
 	if cell.x < 0:
@@ -1897,7 +1991,8 @@ func _do_mouse_attack(global_pos: Vector2) -> void:
 	await _fight_by_tail(cell, mon)
 
 
-## 右键点了某个格子：查看该格怪物详情（不消耗任何东西、不移动）。
+## 点了某个格子：查看该格怪物详情（不消耗任何东西、不移动）。
+## 第一百七十七改后由**左键**调用（原来由右键调用）。
 func _do_mouse_inspect(global_pos: Vector2) -> void:
 	var cell: Vector2i = _board.global_to_cell(global_pos)
 	if cell.x < 0:
@@ -1991,12 +2086,13 @@ func _sfx(key: String, pitch: float = 1.0, db_offset: float = 0.0) -> void:
 	_audio.play_sfx(key, pitch, db_offset)
 
 
-## 按当前楼层同步 BGM。换层后调用；同一首正在播时内部直接返回（不重头开始）。
+## 按当前关卡同步 BGM。换层后调用；同一首正在播时内部直接返回（不重头开始）。
 func _sync_bgm() -> void:
 	if _audio == null or _api == null:
 		return
-	var f := int(_api.get_floor())
-	_audio.play_bgm(_audio.bgm_for_floor(f))
+	var info: Dictionary = _api.get_level_info()
+	_audio.play_bgm(_audio.bgm_for_floor(int(_api.get_floor()),
+			bool(info.get("has_boss", false))))
 
 
 ## M 键：静音 / 取消静音。
@@ -2476,7 +2572,8 @@ func _play_stairs(r: Dictionary) -> void:
 	var dir := String(r.get("dir", "up"))
 	var to_floor := int(r.get("to_floor", _api.get_floor()))
 
-	_fx.center_banner("第 %d 层" % to_floor, MtPalette.ACCENT, 30)
+	_fx.center_banner("%s　%s" % [_api.get_level_label_of(to_floor),
+			_api.get_chapter_name_of(to_floor)], MtPalette.ACCENT, 30)
 	_board.shake(2.0, 0.10)
 	_sfx("sfx_stairs")
 	await _wait(0.22)
@@ -2484,7 +2581,7 @@ func _play_stairs(r: Dictionary) -> void:
 	# 切层：整块棋盘重读
 	_board.refresh_all()
 	_log.replace_all(_api.get_log())
-	_topbar.set_floor(to_floor)
+	_topbar.set_level_label(_api.get_level_label_of(to_floor))
 	# 换层了：旧的落点目标已经无意义，标记与寻路一起清掉
 	_marker_persist = false
 	_auto_target = Vector2i(-1, -1)
@@ -2496,7 +2593,7 @@ func _play_stairs(r: Dictionary) -> void:
 	if _hero != null:
 		_hero.flash_floor()
 	_apply_stats(r, r.get("stats", {}))
-	# 换层后切 BGM：F1~F9 是 tower，F10（塔主层）换 boss。
+	# 换层后切 BGM：有 BOSS 的关放 boss 曲，其余放 tower。
 	# 同一首时 play_bgm 内部直接返回，不会把正在播的曲子从头开始。
 	_sync_bgm()
 	await _wait(0.16)
@@ -2546,7 +2643,7 @@ func _apply_stats(_r: Dictionary, stats: Dictionary) -> void:
 	_last_stats = s
 	if _hero != null:
 		_hero.update_stats(s)
-	_topbar.set_floor(int(s.get("floor", 1)))
+	_topbar.set_level_label(String(s.get("level_label", "1-1")))
 	_refresh_monster_panel()
 
 
@@ -2585,7 +2682,7 @@ func _sync_state(r: Dictionary = {}) -> void:
 			_board.set_player_cell(want_cell, false)
 		_board.set_facing(_facing_of_api())
 		# 兜底：楼层标题也跟 C++ 对齐，避免任何路径下顶栏与棋盘楼层不一致
-		_topbar.set_floor(int(_api.get_floor()))
+		_topbar.set_level_label(_api.get_level_label())
 		# 朝向可能变了 -> 正前方的怪物也跟着变
 		_refresh_monster_panel()
 

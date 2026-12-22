@@ -310,10 +310,10 @@ func _playback() -> void:
 	_check(p2 >= p1 - 0.05,
 		"重复播同一首不重置位置（%.3f 不该小于 %.3f）" % [p2, p1])
 
-	# 换层逻辑：F1~F9 -> tower，F10 -> boss
-	_check(am.bgm_for_floor(1) == "tower", "F1 用 tower")
-	_check(am.bgm_for_floor(9) == "tower", "F9 用 tower")
-	_check(am.bgm_for_floor(10) == "boss", "F10 用 boss（塔主层）")
+	# 换层逻辑：没有 BOSS 的关用 tower，有 BOSS 的关用 boss
+	_check(am.bgm_for_floor(1) == "tower", "无 BOSS 的关用 tower")
+	_check(am.bgm_for_floor(58) == "tower", "无 BOSS 的关用 tower（末层也不特殊）")
+	_check(am.bgm_for_floor(5, true) == "boss", "有 BOSS 的关用 boss")
 
 
 func _sfx_playback() -> void:

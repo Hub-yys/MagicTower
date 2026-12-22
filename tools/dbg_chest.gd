@@ -38,7 +38,7 @@ func _run() -> void:
 	# F1 的宝箱在 (1,2)（见地图 "#C..N..."），左边是墙，所以从右边 (2,2) 过去。
 	var stand := Vector2i(chest_at.x + 1, chest_at.y)
 	var doc := {
-		"version": 1, "floor": 1,
+		"version": 2, "floor": 1,
 		"px": stand.x, "py": stand.y, "fx": -1, "fy": 0,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 0, "key_blue": 0, "key_red": 0,

@@ -104,7 +104,7 @@ func _build() -> void:
 	_floor_box.offset_bottom = _floor_box.offset_top + box_h
 	add_child(_floor_box)
 
-	_lbl_floor = UiKit.make_label("第 1 层", fs_floor, MtPalette.TEXT)
+	_lbl_floor = UiKit.make_label("1-1", fs_floor, MtPalette.TEXT)
 	_lbl_floor.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_lbl_floor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lbl_floor.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -137,11 +137,14 @@ func _build() -> void:
 	add_child(_sep)
 
 
-func set_floor(floor_num: int) -> void:
+## 显示「章-关」标签（如 3-7）。
+## ★ 第六十六轮：以前显示「第 N 层」，现在 58 关下那个数字没有意义 ——
+##   玩家记不住第 37 层是哪一章。标签由 C++ 的 `get_level_label()` 算好传进来，
+##   表现层不自己写章节区间表。
+func set_level_label(label: String) -> void:
 	if _lbl_floor != null:
-		var text := "第 %d 层" % floor_num
-		if _lbl_floor.text != text:
-			_lbl_floor.text = text
+		if _lbl_floor.text != label:
+			_lbl_floor.text = label
 
 
 func set_hint(text: String) -> void:

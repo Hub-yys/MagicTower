@@ -100,7 +100,7 @@ func show_result(mode: String, stats: Dictionary) -> void:
 	if mode == "victory":
 		_title.text = "通  关"
 		_title.add_theme_color_override("font_color", MtPalette.ACCENT)
-		_subtitle.text = "你击败了深海鮟鱇，浮出了海面。"
+		_subtitle.text = "你击败了深渊鮟鱇，浮出了海面。"
 	else:
 		_title.text = "你 倒 下 了"
 		_title.add_theme_color_override("font_color", MtPalette.DANGER)
@@ -130,7 +130,7 @@ func _rebuild_stats(stats: Dictionary) -> void:
 		c.queue_free()
 
 	var rows := [
-		["最终楼层", "第 %d 层" % int(stats.get("floor", 1)), MtPalette.TEXT],
+		["最终关卡", String(stats.get("level_label", "?")), MtPalette.TEXT],
 		["等级", "Lv.%d" % int(stats.get("level", 1)), MtPalette.EXP_COLOR],
 		["攻击 / 防御", "%d / %d" % [int(stats.get("atk", 0)), int(stats.get("def", 0))], MtPalette.TEXT],
 		["金币", str(int(stats.get("gold", 0))), MtPalette.GOLD],

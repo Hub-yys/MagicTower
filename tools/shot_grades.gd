@@ -57,7 +57,7 @@ func _run() -> void:
 		bag.append({"id": int(MATERIAL_ITEMS[i]), "count": 1, "grade": 0})
 
 	var doc := {
-		"version": 1, "floor": 3,
+		"version": 2, "floor": 3,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 40, "exp": 0, "level": 1,

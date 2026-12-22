@@ -26,7 +26,7 @@ func _run() -> void:
 	for fl in range(1, 11):
 		var f := FileAccess.open("res://_d.json", FileAccess.WRITE)
 		f.store_string(JSON.stringify({
-			"version": 1, "floor": fl,
+			"version": 2, "floor": fl,
 			"px": 1, "py": 9, "fx": 0, "fy": -1,
 			"hp": 5000, "max_hp": 5000, "atk": 100, "def": 100, "gold": 0,
 			"exp": 0, "level": 1, "key_yellow": 9, "key_blue": 9, "key_red": 9,
@@ -64,7 +64,7 @@ func _run() -> void:
 	for fl in range(1, 11):
 		var f2 := FileAccess.open("res://_d.json", FileAccess.WRITE)
 		f2.store_string(JSON.stringify({
-			"version": 1, "floor": fl,
+			"version": 2, "floor": fl,
 			"px": 1, "py": 9, "fx": 0, "fy": -1,
 			"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 			"exp": 0, "level": 1, "key_yellow": 0, "key_blue": 0, "key_red": 0,

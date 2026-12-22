@@ -22,15 +22,23 @@ func _run() -> void:
 	board = main.get_node("Board")
 	api = main._api
 
-	# 跳到第 5 层（有蓝门，蓝钥匙=0）
-	api.reset_to_floor(5)
+	# 找第一层带蓝门的关卡（蓝门从第三章 3-1 起才有；旧版写死第 5 层）。
+	var floor_no := -1
+	var door := Vector2i(-1, -1)
+	for f in range(1, int(api.get_max_floor()) + 1):
+		api.reset_to_floor(f)
+		var d := _find_type(5)
+		if d.x >= 0:
+			floor_no = f
+			door = d
+			break
 	board.refresh_all()
 	await _wait(0.4)
 
-	var door := _find_type(5)
 	var stand := _adjacent_walkable(door)
 	var keys: int = int(api.get_stats().key_blue)
-	print("   第5层 蓝门=", door, " 落点=", stand, " 蓝钥匙=", keys)
+	print("   第%d层 蓝门=%s 落点=%s 蓝钥匙=%d" % [floor_no, str(door), str(stand), keys])
+	_assert(floor_no > 0, "找到带蓝门的关卡")
 	_assert(keys == 0, "初始蓝钥匙为 0（缺钥匙场景成立）")
 	_assert(door.x >= 0 and stand.x >= 0, "找到蓝门与落点")
 

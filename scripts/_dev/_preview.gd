@@ -96,7 +96,7 @@ func _drive() -> void:
 		"exp": 28, "level": 3, "exp_next": 50,
 		"key_yellow": 2, "key_blue": 1, "key_red": 0, "floor": 4,
 	})
-	top_bar.set_floor(4)
+	top_bar.set_level_label("1-4")
 
 	# ---- 日志
 	log_panel.replace_all([

@@ -21,7 +21,7 @@ func _run() -> void:
 
 	# 站到 (8,2)，面朝上打 (8,1)
 	var doc := {
-		"version": 1, "floor": 1,
+		"version": 2, "floor": 1,
 		"px": 8, "py": 2, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 200, "def": 50, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 0, "key_blue": 0, "key_red": 0,

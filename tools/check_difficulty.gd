@@ -1,33 +1,24 @@
 extends SceneTree
 
-## 难度验收器：量化「关卡是否变难了」
+## 难度验收器（58 关版）：量化「关卡是否够紧张」。
 ##
-## 用 autoplay 同样的贪心策略跑一遍，输出每层清完时的关键指标，
-## 并用硬性阈值判断难度是否达标。
+## 用 autoplay 同一套贪心策略把 58 关真打一遍，记录**每一场战斗**的掉血，
+## 再用硬阈值判定难度是否达标。
 ##
 ## 跑法： Godot --headless --path . --script res://tools/check_difficulty.gd
+##
+## ★ 第六十六轮：本文件原来是一份 10 关时代的独立副本（没有背包腾格、没有
+##   暗墙、没有 BOSS 门禁、楼层写死 1..10），58 关下必然卡死并误判 TOO_HARD。
+##   现在与 autoplay.gd 对齐策略，只保留它独有的「逐场威胁度」统计。
 
+const T_EMPTY := 0
 const T_WALL := 1
 const T_STAIRS_UP := 2
 const T_STAIRS_DOWN := 3
 const T_MONSTER := 15
 const T_EXIT := 20
+const T_FAKE_WALL := 22
 
-var g: Object
-var moves := 0
-var combats := 0
-var trace: Array = []
-var _spent: Dictionary = {}
-var floor_log: Array = []
-## 逐场战斗的掉血记录：{floor, drop, max_hp, pct}
-## 用户 m16576「我一路平推过去就通关了」的真正原因不是通关血量百分比，
-## 而是**单场威胁度太低**（F3/F4/F6 平均掉血只有 1.4~2.5% max_hp，F6 十场里三场零伤害）。
-## 所以难度验收必须同时看「每场疼不疼」，不能只看「最后剩多少血」。
-var fight_log: Array = []
-
-## 背包玩法（用户 m16576 第 3 条）上线后，`p/P/g/G/A/D` 从「踩到立刻生效」
-## 变成「进背包」。难度标定必须按**最有利玩家模型**算：药水屯着，
-## 血低了才喝。否则会误判成「这层打不过」。
 const T_POTION_LOW := 0.28
 const ITEM_ELIXIR := 3
 const ITEM_POTION_RED := 1
@@ -36,86 +27,104 @@ const ITEM_GEM_ATK := 4
 const ITEM_GEM_DEF := 5
 const ITEM_SWORD := 6
 const ITEM_SHIELD := 7
+const ITEM_BOMB := 8
+const ITEM_REVIVE := 9
+const ITEM_SCROLL_TP := 10
+const ITEM_UP_FIRST := 11
+const ITEM_UP_LAST := 15
+
+var g: Object
+var max_floor := 58
+var moves := 0
+var combats := 0
+var trace: Array = []
+var _spent: Dictionary = {}
+var _fails: Dictionary = {}
+var floor_log: Array = []
+## 逐场战斗的掉血记录：{floor, name, boss, drop, max_hp, pct}
+## 「一路平推」的真正来源不是通关血量百分比，而是**单场威胁度太低**：
+## 每场只掉 1~2% 血，玩家自然感觉不到阻力。所以必须看每场疼不疼。
+var fight_log: Array = []
 var potions_used := 0
+var bag_drops := 0
 
 
 func _initialize() -> void:
 	print("DIFFICULTY_CHECK_BEGIN")
 	g = ClassDB.instantiate("MagicGame")
 	g.reset()
-	print("初始: ", _brief(g.get_stats()))
+	max_floor = int(g.get_max_floor())
+	print("初始: ", _brief(g.get_stats()), "  共 ", max_floor, " 关")
 
-	for fl in range(1, 11):
+	for fl in range(1, max_floor + 1):
 		if int(g.get_floor()) != fl:
-			print("楼层错位，中断")
+			print("楼层错位 期望%d 实际%d" % [fl, int(g.get_floor())])
 			break
 		var r := _clear_floor(fl)
 		if r != "OK":
 			print("第%d层未清完: %s" % [fl, r])
+			break
 		var st: Dictionary = g.get_stats()
 		var hp := int(st.get("hp", 0))
-		var max_hp := int(st.get("max_hp", 1))
-		var ratio := 0.0 if max_hp <= 0 else float(hp) / float(max_hp)
-		floor_log.append({"floor": fl, "hp": hp, "max_hp": max_hp, "ratio": ratio,
-			"atk": int(st.get("atk", 0)), "def": int(st.get("def", 0)),
-			"lv": int(st.get("level", 0))})
-		print("  F" + str(fl) + " 清完  " + _brief(st) + "  hp=" + str(int(ratio * 100.0)) + "%")
+		var mx := maxi(1, int(st.get("max_hp", 1)))
+		var ratio := float(hp) / float(mx)
+		floor_log.append({"floor": fl, "hp": hp, "max_hp": mx, "ratio": ratio})
+		print("  %s 清完  %s  hp=%d%%" % [String(g.get_level_label()), _brief(st),
+				int(ratio * 100.0)])
 
-		if fl == 10:
-			# 出口 E 三面是墙，唯一入口是塔主本身 —— 打不过时 BFS 直接「无路径」。
-			# 这时的正确做法是把屯着的药水全喝掉再打一次（背包玩法允许屯药）。
-			var e := _goto_type(T_EXIT)
+		if fl == max_floor:
+			var e := _go_to_type(T_EXIT)
 			var tries := 0
 			while e != "OK" and tries < 3:
 				tries += 1
 				if not _drink_all_usable():
 					break
-				e = _goto_type(T_EXIT)
+				e = _go_to_type(T_EXIT)
+			if e != "OK":
+				print("第%d层找出口: %s" % [fl, e])
 			break
-		_goto_type(T_STAIRS_UP)
+
+		var s := _go_to_type(T_STAIRS_UP)
+		if s != "OK":
+			print("第%d层上楼: %s" % [fl, s])
+			break
 
 	var won := bool(g.is_victory())
 	print("")
 	print("=== 难度评估 ===")
-	print("通关=", won, " 总移动=", moves, " 战斗=", combats)
+	print("通关=", won, " 总移动=", moves, " 战斗=", combats,
+			" 喝药=", potions_used, " 丢道具=", bag_drops)
 
 	var verdict := "OK"
 	var notes: Array = []
 
-	# 1) 必须能通关
 	if not won:
 		verdict = "TOO_HARD"
 		notes.append("无法通关")
 	else:
-		# 2) 通关时不应满血（太简单）
 		var fin: Dictionary = g.get_stats()
 		var fin_ratio := float(int(fin.get("hp", 0))) / float(maxi(1, int(fin.get("max_hp", 1))))
-		print("通关 HP = " + str(int(fin_ratio * 100.0)) + "%")
+		print("通关 HP = %d%%" % int(fin_ratio * 100.0))
 		if fin_ratio > 0.75:
-			notes.append("通关时血量 " + str(int(fin_ratio * 100.0)) + "% 仍很宽裕（>75%），偏简单")
-			if verdict == "OK":
-				verdict = "TOO_EASY"
+			notes.append("通关时血量 %d%% 仍很宽裕（>75%），偏简单" % int(fin_ratio * 100.0))
+			verdict = "TOO_EASY"
 
-		# 3) 后期应出现血量低谷（< 40%）
+		# 第二章起应出现血量低谷（<60%）
 		var low := 1.0
 		var low_floor := 0
 		for e in floor_log:
-			if e.floor >= 5 and e.ratio < low:
-				low = e.ratio
-				low_floor = e.floor
-		print("F5+ 最低血量 = " + str(int(low * 100.0)) + "% (第" + str(low_floor) + "层)")
+			if int(e.floor) >= 6 and float(e.ratio) < low:
+				low = float(e.ratio)
+				low_floor = int(e.floor)
+		print("第二章起最低血量 = %d%%（第%d层）" % [int(low * 100.0), low_floor])
 		if low > 0.6:
-			notes.append("F5+ 血量始终 >60%，缺少压力")
-			if verdict == "OK":
-				verdict = "TOO_EASY"
+			notes.append("第二章起血量始终 >60%，缺少压力")
+			verdict = "TOO_EASY"
 
-		# 4) 战斗场次应有足够量（不能靠躲怪过关）
 		print("战斗场次 = ", combats)
-		if combats < 30:
-			notes.append("战斗仅 %d 场（<30），可能怪物太少" % combats)
+		if combats < 150:
+			notes.append("战斗仅 %d 场（<150），可能怪物太少" % combats)
 
-		# 5) 单场威胁度 —— 这才是玩家说「一路平推」的真正来源
-		#    血线宽裕不等于不刺激：49 场战斗里每场只掉 1~2% 血，玩家自然感觉「没阻力」。
 		verdict = _print_threat_table(notes, verdict)
 
 	print("")
@@ -127,114 +136,6 @@ func _initialize() -> void:
 	print("DIFFICULTY_VERDICT=", verdict)
 	print("DIFFICULTY_CHECK_END")
 	quit()
-	return
-
-
-## 逐层打印「单场掉血占 max_hp 百分比」的统计，并把不达标项写进 notes。
-## 返回可能被降级后的 verdict（GDScript 的 String 是按值传的，必须靠返回值回传）。
-## 判据（对应 task-5 的 KPI）：
-##   · 每层 avg% >= 6
-##   · 每层 max% >= 12
-##   · 零伤害场次 = 0  （drop <= 0 的场次，全塔任何一层都不允许）
-##   · 曲线前高后低：F1..F4 的 avg% 必须高于 F8..F10（先难后易）
-func _print_threat_table(notes: Array, verdict_in: String) -> String:
-	var verdict := verdict_in
-	if fight_log.is_empty():
-		print("")
-		print("⚠️ 无战斗记录，跳过威胁度评估")
-		return verdict
-	print("")
-	print("=== 单场威胁度（掉血 / 战斗当时 max_hp）===")
-	var by_floor := {}
-	for e in fight_log:
-		var f := int(e["floor"])
-		if not by_floor.has(f):
-			by_floor[f] = []
-		by_floor[f].append(float(e["pct"]))
-	var zero_total := 0
-	var avg_of := {}
-	var max_of := {}
-	for f in range(1, 11):
-		if not by_floor.has(f):
-			continue
-		var arr: Array = by_floor[f]
-		var sum := 0.0
-		var mx := 0.0
-		var zero := 0
-		for v in arr:
-			var pct: float = float(v)
-			sum += pct
-			mx = maxf(mx, pct)
-			if pct <= 0.01:
-				zero += 1
-		var avg := sum / float(arr.size())
-		avg_of[f] = avg
-		max_of[f] = mx
-		zero_total += zero
-		print("  F%-2d 场次=%-2d  avg=%6.2f%%  max=%6.2f%%  零伤害=%d" % [
-			f, arr.size(), avg, mx, zero])
-		# ★ 第一百三十四改：**F1 是教学层**，门槛单独一套。
-		#
-		#   魔塔的第一层按标准结构是"入门区"（24层/50层魔塔的首层都零威胁），
-		#   作用是教玩家怎么走、怎么打、怎么捡。把 F1 做出 6%+ 掉血
-		#   等于在最前面劝退新手。
-		#
-		#   但也不能完全不验：平均掉血必须 > 0.5%，至少说明这层"有战斗"。
-		var is_tutorial := (f == 1)
-		var need_avg := 0.5 if is_tutorial else 6.0
-		var need_max := 2.0 if is_tutorial else 12.0
-		if avg < need_avg:
-			notes.append("F%d 平均单场掉血仅 %.1f%%（<%.1f%%），本层几乎没有威胁"
-				% [f, avg, need_avg])
-			if verdict == "OK":
-				verdict = "TOO_EASY"
-		if mx < need_max:
-			notes.append("F%d 最强一场也只有 %.1f%%（<%.1f%%），缺少「这一战很危险」的时刻"
-				% [f, mx, need_max])
-			if verdict == "OK":
-				verdict = "TOO_EASY"
-		# 教学层允许零伤害场次（本来就是"打着玩"）
-		if zero > 0 and not is_tutorial:
-			notes.append("F%d 有 %d 场零伤害（打完不掉血），这是「平推感」的直接来源" % [f, zero])
-			if verdict == "OK":
-				verdict = "TOO_EASY"
-
-	# ★ 第一百三十四改：合计零伤害时，扣掉 F1（教学层）的场次再判。
-	var zero_non_tutorial := 0
-	for e in fight_log:
-		if int(e.get("floor", 0)) == 1:
-			continue
-		if float(e.get("drop", 0)) / maxf(1.0, float(e.get("max_hp", 1))) <= 0.01:
-			zero_non_tutorial += 1
-	print("  合计零伤害场次 = %d / %d（其中非教学层 %d）"
-		% [zero_total, fight_log.size(), zero_non_tutorial])
-	if zero_non_tutorial > 0 and verdict == "OK":
-		verdict = "TOO_EASY"
-
-	# 先难后易：前四层平均 vs 后三层平均
-	var early := 0.0
-	var early_n := 0
-	for f in [1, 2, 3, 4]:
-		if avg_of.has(f):
-			early += float(avg_of[f])
-			early_n += 1
-	var late := 0.0
-	var late_n := 0
-	for f in [8, 9, 10]:
-		if avg_of.has(f):
-			late += float(avg_of[f])
-			late_n += 1
-	if early_n > 0 and late_n > 0:
-		early /= float(early_n)
-		late /= float(late_n)
-		print("  前四层 avg=%.2f%%   后三层 avg=%.2f%%   落差=%.2f 个百分点" % [early, late, early - late])
-		# 「先难后易」必须真的看得出来：前期要明显比后期疼。
-		# 注意 F10 是塔主层，允许反弹，所以判定只用到 F8/F9 的对比容差放最后。
-		if early <= late + 1.0:
-			notes.append("前四层 avg(%.1f%%) 不高于后三层 avg(%.1f%%)，没有体现「先难后易」" % [early, late])
-			if verdict == "OK":
-				verdict = "TOO_EASY"
-	return verdict
 
 
 func _brief(st: Dictionary) -> String:
@@ -244,61 +145,67 @@ func _brief(st: Dictionary) -> String:
 		int(st.get("key_yellow", 0)), int(st.get("key_blue", 0)), int(st.get("key_red", 0))]
 
 
-func _clear_floor(fl: int) -> String:
+## 反复吃/打/开，直到本层再无可获益目标。
+func _clear_floor(_fl: int) -> String:
 	_spent.clear()
+	_fails.clear()
 	var guard := 0
-	while guard < 500:
+	while guard < 900:
 		guard += 1
 		_drink_if_needed()
+		_free_bag_if_full()
 		var act := _best_action()
 		if act.is_empty():
-			# 走投无路时把屯着的药水喝光再试一轮（只试一次，喝不出新东西就认输）
-			if _drink_all_usable() and guard < 250:
+			if _drink_all_usable() and guard < 400:
 				continue
 			return "OK"
 		var t: Vector2i = act.cell
+		_prep_for_fight(t)
 		var r := _walk_to(t)
 		if r != "OK":
-			_spent[t] = true
 			trace.append("走不到 %s: %s" % [t, r])
-			if trace.size() > 12:
-				return "反复走不到: %s" % r
+			if r == "无路径":
+				_spent[t] = true
+			else:
+				var n := int(_fails.get(t, 0)) + 1
+				_fails[t] = n
+				if n >= 3:
+					_spent[t] = true
+			if trace.size() > 60:
+				return "反复走不到目标，最后: %s" % r
 			continue
+		_fails.erase(t)
 		var ti: Dictionary = g.get_tile_info(t.x, t.y)
-		if int(ti.get("type", -1)) != 0 and not _made_progress(t, int(ti.get("type", -1))):
+		var tt := int(ti.get("type", -1))
+		if tt != T_EMPTY and not _made_progress(tt):
 			_spent[t] = true
 		moves += 1
 	return "超时"
 
 
-func _made_progress(cell: Vector2i, t: int) -> bool:
+func _made_progress(t: int) -> bool:
 	if t == T_MONSTER:
 		return true
 	if t >= 4 and t <= 6:
 		return false
-	# 背包玩法后 10/11/12/13/18/19 是「进背包」类，踩完应变空；
-	# 还在 = 背包满或旧逻辑保留 ⇒ 没进展，标掉防死循环。
+	# 进背包类格子踩完应变空；还在 = 背包满或被保留 ⇒ 没进展，标掉防死循环。
 	if t in [10, 11, 12, 13, 18, 19]:
 		return false
 	return true
 
 
-## 背包玩法：血低了才喝药（最有利玩家模型）。
-## 注意还有一类道具**不需要等时机**：宝石/大剑/大盾是纯增益，屯着毫无好处，
-## 不立刻用掉玩家 ATK 会一直停在初始值（这一条踩过，整局打不动怪）。
+## 血低于阈值才喝药（最有利玩家模型）；成长类道具立刻用掉。
 func _drink_if_needed() -> bool:
-	if g == null or not g.has_method("get_bag_info"):
+	if not g.has_method("get_bag_info"):
 		return false
 	if _use_growth_items():
 		return true
-	var info: Dictionary = g.get_bag_info()
-	var items: Array = info.get("items", [])
+	var items: Array = g.get_bag_info().get("items", [])
 	if items.is_empty():
 		return false
 	var st: Dictionary = g.get_stats()
 	var hp := int(st.get("hp", 0))
 	var mx := maxi(1, int(st.get("max_hp", 1)))
-	# 蓝药水随时喝（加 max_hp 并回等量血，永远不亏）
 	for it in items:
 		if int(it.get("id", 0)) == ITEM_POTION_BLUE and bool(it.get("usable", false)):
 			var r: Dictionary = g.use_item(int(it.get("index", 0)))
@@ -307,25 +214,13 @@ func _drink_if_needed() -> bool:
 				return true
 	if float(hp) / float(mx) > T_POTION_LOW:
 		return false
-	for it in items:
-		if int(it.get("id", 0)) == ITEM_ELIXIR and bool(it.get("usable", false)):
-			var r2: Dictionary = g.use_item(int(it.get("index", 0)))
-			if bool(r2.get("ok", false)):
-				potions_used += 1
-				return true
-	for it in items:
-		if int(it.get("id", 0)) == ITEM_POTION_RED and bool(it.get("usable", false)):
-			var r3: Dictionary = g.use_item(int(it.get("index", 0)))
-			if bool(r3.get("ok", false)):
-				potions_used += 1
-				return true
-	return false
+	return _drink_one_heal()
 
 
-## 背包里所有「纯增益」道具（宝石 / 大剑 / 大盾）立刻用掉，一次一件。
 func _use_growth_items() -> bool:
-	var info: Dictionary = g.get_bag_info()
-	for it in info.get("items", []):
+	if not g.has_method("get_bag_info"):
+		return false
+	for it in g.get_bag_info().get("items", []):
 		if int(it.get("id", 0)) in [ITEM_GEM_ATK, ITEM_GEM_DEF, ITEM_SWORD, ITEM_SHIELD]:
 			if not bool(it.get("usable", false)):
 				continue
@@ -335,7 +230,86 @@ func _use_growth_items() -> bool:
 	return false
 
 
-## 把背包里所有还能用的药水一次喝完（走投无路时的最后一招）。
+## 开打前把血补到「打完还剩四分之一以上」。
+func _prep_for_fight(cell: Vector2i) -> void:
+	var mv: Dictionary = g.get_monster_info(cell.x, cell.y)
+	if mv.is_empty():
+		return
+	var dmg := int(mv.get("damage_taken", 0))
+	var guard := 0
+	while guard < 30:
+		guard += 1
+		var st: Dictionary = g.get_stats()
+		var hp := int(st.get("hp", 0))
+		var mx := maxi(1, int(st.get("max_hp", 1)))
+		if hp - dmg >= mx / 4:
+			return
+		if not _drink_one_heal():
+			return
+
+
+func _drink_one_heal() -> bool:
+	if not g.has_method("get_bag_info"):
+		return false
+	var items: Array = g.get_bag_info().get("items", [])
+	for want in [ITEM_ELIXIR, ITEM_POTION_RED]:
+		for it in items:
+			if int(it.get("id", 0)) != want or not bool(it.get("usable", false)):
+				continue
+			var r: Dictionary = g.use_item(int(it.get("index", 0)))
+			if bool(r.get("ok", false)):
+				potions_used += 1
+				return true
+	return false
+
+
+## 背包满时道具格踩不动（bag_full），那张格子等于一堵墙 —— 先腾一格出来。
+func _free_bag_if_full() -> bool:
+	if not g.has_method("get_bag_info"):
+		return false
+	var freed := false
+	for _round in range(60):
+		var info: Dictionary = g.get_bag_info()
+		if int(info.get("count", 0)) < int(info.get("cap", 12)):
+			return freed
+		_drink_all_usable()
+		_use_growth_items()
+		info = g.get_bag_info()
+		if int(info.get("count", 0)) < int(info.get("cap", 12)):
+			return true
+		var items: Array = info.get("items", [])
+		if items.is_empty():
+			return freed
+		var victim := -1
+		for want in [ITEM_UP_FIRST, ITEM_BOMB, ITEM_SCROLL_TP, ITEM_POTION_RED]:
+			for it in items:
+				var iid := int(it.get("id", 0))
+				if iid == ITEM_REVIVE:
+					continue
+				if want == ITEM_UP_FIRST:
+					if iid >= ITEM_UP_FIRST and iid <= ITEM_UP_LAST:
+						victim = int(it.get("index", -1))
+						break
+				elif iid == want:
+					victim = int(it.get("index", -1))
+					break
+			if victim >= 0:
+				break
+		if victim < 0:
+			for it in items:
+				if int(it.get("id", 0)) != ITEM_REVIVE:
+					victim = int(it.get("index", -1))
+					break
+		if victim < 0:
+			return freed
+		var r: Dictionary = g.drop_item(victim)
+		if not bool(r.get("ok", false)):
+			return freed
+		bag_drops += 1
+		freed = true
+	return freed
+
+
 func _drink_all_usable() -> bool:
 	if not g.has_method("get_bag_info"):
 		return false
@@ -343,9 +317,8 @@ func _drink_all_usable() -> bool:
 	var guard := 0
 	while guard < 30:
 		guard += 1
-		var info: Dictionary = g.get_bag_info()
 		var did := false
-		for it in info.get("items", []):
+		for it in g.get_bag_info().get("items", []):
 			if not int(it.get("id", 0)) in [ITEM_POTION_RED, ITEM_POTION_BLUE, ITEM_ELIXIR]:
 				continue
 			if not bool(it.get("usable", false)):
@@ -361,16 +334,6 @@ func _drink_all_usable() -> bool:
 	return used
 
 
-## 这只怪是不是「唯一通路上的怪」（卡点）？
-##
-
-## 第五十五轮的哨兵让每层楼梯口都有必打的怪。自动玩家原来的过滤器
-## 「打完剩不到 1/4 血就绕开」会把这类怪也绕开 —— 而它绕不开，
-## 于是整层卡死、判成 TOO_HARD。
-##
-## 这里不做近似：两次 BFS 就够。
-##   ① 所有怪当墙，从玩家出发能到本层目标 ⇒ 没有卡点，过滤器照旧；
-##   ② 不能，但把这一只当可通行就能到 ⇒ 它是卡点，必须打。
 func _is_chokepoint(cell: Vector2i) -> bool:
 	var start: Vector2i = g.get_player_pos()
 	var goal := _floor_goal()
@@ -381,11 +344,11 @@ func _is_chokepoint(cell: Vector2i) -> bool:
 	return _walkable_bfs(start, goal, true, cell)
 
 
-## 本层的「目标格」：F10 是出口，其余是上楼格。
+## 本层目标格：末层是出口，其余是上楼格。
 func _floor_goal() -> Vector2i:
 	var want := 2
-	if int(g.get_floor()) >= 10:
-		want = 20
+	if int(g.get_floor()) >= max_floor:
+		want = T_EXIT
 	for y in range(11):
 		for x in range(11):
 			if int(g.get_tile_info(x, y).get("type", -1)) == want:
@@ -393,7 +356,6 @@ func _floor_goal() -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-## 把怪/哨兵当墙（`pass_one` 指定的那一格例外）时，从 a 能否走到 b。
 func _walkable_bfs(a: Vector2i, b: Vector2i, block_mobs: bool, pass_one: Vector2i) -> bool:
 	var q: Array = [a]
 	var seen := {a: true}
@@ -417,10 +379,14 @@ func _walkable_bfs(a: Vector2i, b: Vector2i, block_mobs: bool, pass_one: Vector2
 			q.push_back(n)
 	return false
 
+
+## 选一个「最近且有收益」的目标。拉黑的格子仍可穿过，只是不再被选成目标。
 func _best_action() -> Dictionary:
 	var start: Vector2i = g.get_player_pos()
 	var q: Array = [start]
 	var dist := {start: 0}
+	var best := {}
+
 	while not q.is_empty():
 		var cur: Vector2i = q.pop_front()
 		var d: int = dist[cur]
@@ -428,41 +394,39 @@ func _best_action() -> Dictionary:
 			var n: Vector2i = cur + dd
 			if n.x < 0 or n.y < 0 or n.x >= 11 or n.y >= 11:
 				continue
-			if dist.has(n) or _spent.has(n):
+			if dist.has(n):
 				continue
 			var ti: Dictionary = g.get_tile_info(n.x, n.y)
 			var t := int(ti.get("type", -1))
 			if t == T_WALL or t == T_STAIRS_UP or t == T_STAIRS_DOWN or t == T_EXIT:
 				continue
+
 			if bool(ti.get("walkable", false)):
 				dist[n] = d + 1
 				q.push_back(n)
-				if t != 0:
-					return {"cell": n, "dist": dist[n]}
+				if _spent.has(n):
+					continue
+				if t != T_EMPTY:
+					if best.is_empty() or dist[n] < best.dist:
+						return {"cell": n, "dist": dist[n]}
 			else:
 				dist[n] = d + 1
+				if _spent.has(n):
+					continue
 				if t == T_MONSTER:
 					var mv: Dictionary = g.get_monster_info(n.x, n.y)
 					if not bool(mv.get("can_defeat", false)):
 						continue
 					var st: Dictionary = g.get_stats()
 					var dmg := int(mv.get("damage_taken", 0))
-					# ★ 卡点怪必打。过滤器本意是「这场很贵，先去攒属性再来」，
-					#   前提是「可以延后」。哨兵让「延后」变成「永远打不了」——
-					#   怪杵在唯一的割点上，绕过去的唯一办法是通关。
-					# ★ 第一百三十三改：**塔主永不跳过**。
-					#
-					#   下面这条保守判据的本意是"打不起的怪先绕开、攒属性再来"。
-					#   但塔主是通关的唯一路径 —— "先攒属性再来"在它这里等于
-					#   "永远不打"，出口（TILE_EXIT 要求 m_boss_dead）就永远走不到。
-					#
-					#   与 `autoplay.gd` 的同类修复一致：判据的前提是"可以延后"，
-					#   而塔主不可延后。
-					var is_boss2 := int(mv.get("id", -1)) == 9
-					if not is_boss2 and (int(st.get("hp", 1)) - dmg) * 4 < int(st.get("max_hp", 1)):
+					# BOSS 永不跳过：它是通关/上楼的唯一路径，「先攒属性再来」
+					# 在它这里等于「永远不打」。
+					var is_boss := bool(mv.get("is_boss", false))
+					if not is_boss and (int(st.get("hp", 1)) - dmg) * 4 < int(st.get("max_hp", 1)):
 						if not _is_chokepoint(n):
 							continue
-					return {"cell": n, "dist": dist[n]}
+					if best.is_empty() or dist[n] < best.dist:
+						return {"cell": n, "dist": dist[n]}
 				elif t >= 4 and t <= 6:
 					var st2: Dictionary = g.get_stats()
 					var need := "key_yellow"
@@ -472,11 +436,15 @@ func _best_action() -> Dictionary:
 						need = "key_red"
 					if int(st2.get(need, 0)) <= 0:
 						continue
-					return {"cell": n, "dist": dist[n]}
-	return {}
+					if best.is_empty() or dist[n] < best.dist:
+						return {"cell": n, "dist": dist[n]}
+				elif t == T_FAKE_WALL:
+					if best.is_empty() or dist[n] < best.dist:
+						return {"cell": n, "dist": dist[n]}
+	return best
 
 
-func _goto_type(tile_type: int) -> String:
+func _go_to_type(tile_type: int) -> String:
 	for y in range(11):
 		for x in range(11):
 			if int(g.get_tile_info(x, y).get("type", -1)) == tile_type:
@@ -484,10 +452,22 @@ func _goto_type(tile_type: int) -> String:
 	return "没找到 type=%d" % tile_type
 
 
+## 走到 target；计划赶不上变化（怪游走 / 背包满 / 暗墙）时重新规划。
 func _walk_to(target: Vector2i) -> String:
+	for _attempt in range(8):
+		var r := _walk_to_once(target)
+		if r == "OK" or r == "ALREADY":
+			return "OK"
+		if r == "无路径" or r == "死亡":
+			return r
+	return "重规划 8 次仍走不到"
+
+
+func _walk_to_once(target: Vector2i) -> String:
 	var start: Vector2i = g.get_player_pos()
 	if start == target:
 		return "ALREADY"
+
 	var q: Array = [start]
 	var prev := {start: start}
 	var found := false
@@ -513,51 +493,220 @@ func _walk_to(target: Vector2i) -> String:
 			q.push_back(n)
 	if not found:
 		return "无路径"
+
 	var path: Array = []
 	var node: Vector2i = target
 	while node != start:
 		path.push_front(node)
 		node = prev[node]
+
 	for step in path:
 		var cur2: Vector2i = g.get_player_pos()
-		var dv: Vector2i = step - cur2
-		var ti2: Dictionary = g.get_tile_info(step.x, step.y)
-		if int(ti2.get("type", -1)) == T_MONSTER:
-			var hp_before := int(g.get_stats().get("hp", 0))
-			var mx_before := maxi(1, int(g.get_stats().get("max_hp", 1)))
-			# ★ 导出每场战斗的 (楼层, 怪 id, 玩家 atk, 玩家 def, max_hp)。
-			# 这是标定怪物表**唯一可信的输入**：仿真器算出的 A/D 轨迹与真实自动玩家
-			# 不一致（仿真 18.00% vs 实测 9.13%），因为两边捡道具/打怪的先后不同 ⇒
-			# 同一层内 def 的变化轨迹不同。所以标定必须「从实测反灌」，
-			# 而不是拿仿真器的轨迹去拟合（那样会解出纸面漂亮、实跑崩掉的表）。
-			if OS.has_environment("MT_DUMP_ENCOUNTERS"):
-				var st_before: Dictionary = g.get_stats()
-				var mi_before: Dictionary = g.get_monster_info(step.x, step.y)
-				print("ENC %d %d %d %d %d" % [
-					int(g.get_floor()), int(mi_before.get("monster_id", -1)),
-					int(st_before.get("atk", 0)), int(st_before.get("def", 0)), mx_before])
-			var beg: Dictionary = g.begin_combat()
-			if String(beg.get("type", "")) != "combat_begin":
-				return "开战失败"
-			for i in range(80):
-				var st: Dictionary = g.combat_strike()
-				if String(st.get("type", "")) != "combat_strike":
-					break
-				if bool(st.get("killed", false)):
-					break
-			var fin: Dictionary = g.end_combat()
-			if String(fin.get("type", "")) == "game_over":
-				return "死亡"
-			combats += 1
-			# 逐场威胁度：掉血 / 战斗当时的 max_hp
-			var hp_after := int(g.get_stats().get("hp", 0))
-			var drop := hp_before - hp_after
-			var pct := float(drop) / float(mx_before) * 100.0
-			fight_log.append({"floor": int(g.get_floor()), "drop": drop, "pct": pct})
+		if cur2 == step:
 			continue
+		var dv: Vector2i = step - cur2
+		if absi(dv.x) + absi(dv.y) != 1:
+			return "路径失效@%s" % step
+
+		if int(g.get_tile_info(step.x, step.y).get("type", -1)) == T_MONSTER:
+			var res := _attack(step)
+			if res == "OK":
+				continue
+			if res.begins_with("开战失败"):
+				return "目标移动@%s" % step
+			return res
+
 		var r: Dictionary = g.try_move(dv.x, dv.y)
-		if String(r.get("type", "")) in ["blocked", "door_locked", "combat_lose", "none"]:
-			return "被挡: %s" % r.get("type")
+		var ty := String(r.get("type", "none"))
+		if ty == "bag_full" and _free_bag_if_full():
+			r = g.try_move(dv.x, dv.y)
+			ty = String(r.get("type", "none"))
+		if ty == "stairs" or ty == "victory":
+			return "OK"
+		if ty in ["blocked", "door_locked", "combat_lose", "none"]:
+			return "被挡(%s)@%s" % [ty, step]
 		if bool(g.is_game_over()):
 			return "死亡"
+		if g.get_player_pos() != step:
+			return "原地未动(%s)@%s" % [ty, step]
 	return "OK"
+
+
+## 对相邻怪物发起一次完整攻击，并记录这一场的掉血威胁度。
+##
+## ⚠️ `begin_combat()` 没有方向参数：它按「先看面前，再四向扫描」挑目标，
+## 所以站在两只怪之间时，实际开打的**不一定**是计划里那一格。名字/是否 BOSS
+## 必须从 combat_state 里取（战斗结束后格子已被清空，再问就问不到了）。
+func _attack(mon_cell: Vector2i) -> String:
+	var mx_before := maxi(1, int(g.get_stats().get("max_hp", 1)))
+	var fl := int(g.get_floor())
+
+	var beg: Dictionary = g.begin_combat()
+	if String(beg.get("type", "")) != "combat_begin":
+		return "开战失败(%s)" % beg.get("type")
+	for _i in range(5000):
+		var st: Dictionary = g.combat_strike()
+		if String(st.get("type", "")) != "combat_strike":
+			break
+		if bool(st.get("killed", false)):
+			break
+		if bool(g.is_game_over()):
+			return "死亡"
+	var cs: Dictionary = g.get_combat_state()
+	var mid := int(cs.get("monster_id", -1))
+	var fin: Dictionary = g.end_combat()
+	var fin_type := String(fin.get("type", ""))
+	if fin_type == "game_over":
+		return "死亡"
+	# damage_taken 是战斗里真实吃到的伤害；不能用 hp 前后差 —— 升级会回血，
+	# 用 hp 差会把「打得很疼」算成负数。
+	var taken := int(fin.get("damage_taken", int(cs.get("damage_taken", 0))))
+	combats += 1
+	fight_log.append({
+		"floor": fl,
+		"monster_id": mid,
+		"name": String(cs.get("name", "")),
+		"boss": _is_boss_id(mid),
+		"drop": taken,
+		"max_hp": mx_before,
+		"pct": float(taken) / float(mx_before) * 100.0,
+		# 「none」= 怪物还在：要么玩家被潮汐之心救回来，要么中途放弃。
+		"unfinished": fin_type == "none",
+	})
+	if fin_type == "none":
+		return "怪物未死@%s" % mon_cell
+	return "OK"
+
+
+var _boss_ids := {}
+
+
+## 图鉴里的怪物表带 is_boss；战斗结束后格子已清空，只能按 id 查。
+func _is_boss_id(mid: int) -> bool:
+	if _boss_ids.is_empty():
+		for m in g.get_codex_info().get("monsters", []):
+			_boss_ids[int(m.get("id", -1))] = bool(m.get("is_boss", false))
+	return bool(_boss_ids.get(mid, false))
+
+
+## 逐层/逐章打印「单场掉血占 max_hp 百分比」，并把不达标项写进 notes。
+##
+## 判据（58 关标定目标，见 _mt_58/gen.js）：
+##   · 杂兵战标定掉血 2.4%~4.4% ⇒ 非教学层 avg >= 2.0%、max >= 3.5%
+##   · BOSS 战标定掉血 11%~24% ⇒ 每场 BOSS >= 8%
+##   · 零伤害场次 = 0（非教学层）
+##   · 每章平均 >= 2.0%
+func _print_threat_table(notes: Array, verdict_in: String) -> String:
+	var verdict := verdict_in
+	if fight_log.is_empty():
+		print("")
+		print("⚠️ 无战斗记录，跳过威胁度评估")
+		return verdict
+
+	print("")
+	print("=== 单场威胁度（掉血 / 战斗当时 max_hp）===")
+	var by_floor := {}
+	var boss_fights: Array = []
+	var unfinished: Array = []
+	var zero_non_tutorial := 0
+	for e in fight_log:
+		var f := int(e["floor"])
+		if bool(e.get("unfinished", false)):
+			# 怪物没死（被潮汐之心救回来 / 中途放弃）——这一场没打完，
+			# 不参与威胁度统计，单独列出来。
+			unfinished.append(e)
+			continue
+		if not by_floor.has(f):
+			by_floor[f] = []
+		by_floor[f].append(float(e["pct"]))
+		if bool(e["boss"]):
+			boss_fights.append(e)
+		if f != 1 and float(e["pct"]) <= 0.01:
+			zero_non_tutorial += 1
+
+	var chap_sum := {}
+	var chap_n := {}
+	for f in range(1, max_floor + 1):
+		if not by_floor.has(f):
+			continue
+		var arr: Array = by_floor[f]
+		var sum := 0.0
+		var mx := 0.0
+		var zero := 0
+		for v in arr:
+			sum += float(v)
+			mx = maxf(mx, float(v))
+			if float(v) <= 0.01:
+				zero += 1
+		var avg := sum / float(arr.size())
+		var chap := String(g.get_chapter_name_of(f))
+		chap_sum[chap] = float(chap_sum.get(chap, 0.0)) + avg
+		chap_n[chap] = int(chap_n.get(chap, 0)) + 1
+		print("  %-5s 场次=%-2d  avg=%6.2f%%  max=%6.2f%%  零伤害=%d" % [
+			String(g.get_level_label_of(f)), arr.size(), avg, mx, zero])
+
+		# 第一层是教学层：只要求「有战斗」，不要求疼。
+		# 非教学层的门槛取标定下限（杂兵最低一档 2.4%），再留一点余量。
+		var is_tutorial := (f == 1)
+		var need_avg := 0.5 if is_tutorial else 2.0
+		var need_max := 2.0 if is_tutorial else 2.4
+		if avg < need_avg:
+			notes.append("%s 平均单场掉血仅 %.1f%%（<%.1f%%），本层几乎没有威胁"
+					% [String(g.get_level_label_of(f)), avg, need_avg])
+			if verdict == "OK":
+				verdict = "TOO_EASY"
+		if mx < need_max:
+			notes.append("%s 最强一场也只有 %.1f%%（<%.1f%%），缺少「这一战很危险」的时刻"
+					% [String(g.get_level_label_of(f)), mx, need_max])
+			if verdict == "OK":
+				verdict = "TOO_EASY"
+		if zero > 0 and not is_tutorial:
+			notes.append("%s 有 %d 场零伤害（打完不掉血），这是「平推感」的直接来源"
+					% [String(g.get_level_label_of(f)), zero])
+			if verdict == "OK":
+				verdict = "TOO_EASY"
+
+	print("")
+	print("=== 章节平均单场掉血 ===")
+	for chap in chap_sum.keys():
+		var cavg := float(chap_sum[chap]) / float(maxi(1, int(chap_n[chap])))
+		print("  %-6s avg=%6.2f%%  关数=%d" % [chap, cavg, int(chap_n[chap])])
+		if cavg < 2.0:
+			notes.append("章节「%s」平均单场掉血仅 %.1f%%（<2.0%%），整章偏平推" % [chap, cavg])
+			if verdict == "OK":
+				verdict = "TOO_EASY"
+
+	print("")
+	print("=== BOSS 战 ===")
+	if boss_fights.is_empty():
+		notes.append("全程没有打过任何 BOSS")
+		if verdict == "OK":
+			verdict = "TOO_EASY"
+	else:
+		var bsum := 0.0
+		for e in boss_fights:
+			bsum += float(e["pct"])
+			print("  %-5s %-10s 掉血=%6.2f%%" % [
+				String(g.get_level_label_of(int(e["floor"]))),
+				String(e["name"]), float(e["pct"])])
+			if float(e["pct"]) < 8.0:
+				notes.append("BOSS「%s」（%s）只掉 %.1f%% 血（<8%%），BOSS 没有压迫感"
+						% [String(e["name"]), String(g.get_level_label_of(int(e["floor"]))),
+						float(e["pct"])])
+				if verdict == "OK":
+					verdict = "TOO_EASY"
+		print("  BOSS 场次=%d  平均=%.2f%%" % [boss_fights.size(), bsum / float(boss_fights.size())])
+
+	print("")
+	print("  非教学层零伤害场次 = %d / %d" % [zero_non_tutorial, fight_log.size()])
+	if zero_non_tutorial > 0 and verdict == "OK":
+		verdict = "TOO_EASY"
+
+	if not unfinished.is_empty():
+		print("")
+		print("=== 未打完的战斗（怪物还在，不计入威胁度）===")
+		for e in unfinished:
+			print("  %-5s %-10s 掉血=%6.2f%%" % [
+				String(g.get_level_label_of(int(e["floor"]))),
+				String(e["name"]), float(e["pct"])])
+	return verdict

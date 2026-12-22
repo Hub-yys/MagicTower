@@ -177,7 +177,8 @@ func _build() -> void:
 	# 9 个块（名字/血条/5 行/经验行/经验条）之间共 8 个间隙。
 	# 先按固定高度算剩余空间，再把它均摊进间隙（上限 body_h*0.035），
 	# 这样正常尺寸下右栏刚好铺满 body，不会一大块空白也不会溢出。
-	var fixed_sum: float = name_h + hp_bar_h + row_h * 5.0 + exp_tag_h + exp_bar_h
+	# 6 行：生命 / 攻击 / 防御 / 金币 / 钥匙 / 战斗（第一百七十二改新增「战斗」行）
+	var fixed_sum: float = name_h + hp_bar_h + row_h * 6.0 + exp_tag_h + exp_bar_h
 	var gap: float = clampf((body_h - fixed_sum) / 8.0, 3.0, maxf(3.0, body_h * 0.035))
 	var needed: float = fixed_sum + gap * 8.0
 	var k: float = 1.0
@@ -236,6 +237,17 @@ func _build() -> void:
 			"黄 99   蓝 99   红 99", HORIZONTAL_ALIGNMENT_LEFT, -1.0, key_fs).x > key_val_w:
 		key_fs -= 1
 	_rows["key"] = _add_row(panel, "钥匙", y, r_h, right_w, right_x, fst, key_fs, MtPalette.TEXT)
+	y += (row_h + gap) * k
+
+	# ---- 实时战斗三属性（第一百七十二改）----
+	# 三项压在一行里，格式「速 1.0   准 100   闪 0」。
+	# 和钥匙行同样的处理：右栏窄，按实测宽度压字号，避免溢出。
+	var fight_fs: int = fsv
+	var fight_w: float = right_w * 0.70
+	while fight_fs > 7 and ThemeDB.fallback_font.get_string_size(
+			"速 1.0   准 999   闪 999", HORIZONTAL_ALIGNMENT_LEFT, -1.0, fight_fs).x > fight_w:
+		fight_fs -= 1
+	_rows["fight"] = _add_row(panel, "战斗", y, r_h, right_w, right_x, fst, fight_fs, MtPalette.ACCENT)
 	y += (row_h + gap) * k
 
 	# ---- 经验行 + 经验条
@@ -311,6 +323,11 @@ func update_stats(st: Dictionary) -> void:
 			int(st.get("key_yellow", 0)),
 			int(st.get("key_blue", 0)),
 			int(st.get("key_red", 0))]
+	if _rows.has("fight"):
+		(_rows["fight"] as Label).text = "速 %.1f   准 %d   闪 %d" % [
+			float(st.get("speed", 1.0)),
+			int(st.get("accuracy", 100)),
+			int(st.get("evasion", 0))]
 
 	var lv := int(st.get("level", 1))
 	if _lv_label != null:

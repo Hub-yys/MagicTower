@@ -37,7 +37,7 @@ func _run() -> void:
 	# 找当前层的宝箱（F1 现在没有 —— 用 F2）
 	var f := FileAccess.open("res://_ch.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify({
-		"version": 1, "floor": 2, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 2, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 3, "key_blue": 3, "key_red": 3,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],
@@ -63,7 +63,7 @@ func _run() -> void:
 	var stand := chest + Vector2i(0, 1)
 	var f2 := FileAccess.open("res://_ch.json", FileAccess.WRITE)
 	f2.store_string(JSON.stringify({
-		"version": 1, "floor": 2, "px": stand.x, "py": stand.y, "fx": 0, "fy": -1,
+		"version": 2, "floor": 2, "px": stand.x, "py": stand.y, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 3, "key_blue": 3, "key_red": 3,
 		"victory": false, "boss_dead": false, "grid": [], "pages": [],

@@ -62,7 +62,7 @@ func _initialize() -> void:
 	_main._last_level = 1
 	_main._hud.update_stats(_main._last_stats)
 	_main._log.replace_all(api.get_log())
-	_main._topbar.set_floor(1)
+	_main._topbar.set_level_label("1-1")
 
 	await process_frame
 	_ok(not error_screen.visible, "注入契约后错误画面隐藏")

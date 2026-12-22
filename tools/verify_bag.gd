@@ -1590,7 +1590,7 @@ func _t15_instant_bag_refresh() -> void:
 		return
 	var abs_path := ProjectSettings.globalize_path(save_path)
 	var doc := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": 1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": 1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 9999, "exp": 0, "level": 1,
 		"key_yellow": 9, "key_blue": 9, "key_red": 9,

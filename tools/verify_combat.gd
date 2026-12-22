@@ -97,11 +97,13 @@ func _run() -> void:
 	_assert(mon_still == 15, "需求1b 走路不会清掉怪物（怪物还在）")
 	_assert(int(api.get_stats().hp) == hp_before, "需求1c 走路撞怪物不扣血")
 
-	# ---- 再用鼠标左键点怪物：这才真正攻击 ----
+	# ---- 再用鼠标**右键**点怪物：寻路过去自动开打（第一百七十七改）----
+	# 左右键语义对调后，攻击入口从「左键点相邻怪」变成「右键点怪 → 自动走过去打」。
+	# 这里玩家已经站在怪旁边（stand），右键点怪会立刻触发战斗。
 	# 棋盘节点带 view_scale 缩放（格子逻辑 96、屏幕尺寸靠整体缩放），
 	# 所以本地坐标要乘上缩放才是屏幕坐标。
 	var scr: Vector2 = board.global_position + board.cell_center_px(mon) * board.view_scale
-	_click(MOUSE_BUTTON_LEFT, scr)
+	_click(MOUSE_BUTTON_RIGHT, scr)
 
 	# 战斗中玩家**不能**立刻到达怪物格
 	await _wait(0.12)

@@ -32,9 +32,9 @@ const T_NPC := 16
 const T_SHOP := 17
 const T_EXIT := 20
 
-## 商店必须出现在这三层（对标旧图 S 的位置分布：F3 / F6 / F9）
-const EXPECT_SHOP_FLOORS := [3, 6, 9]
-const EXPECT_SHOP_COUNT := 3
+## 商店必须出现在这十层（gen.js 的 SHOP_LEVELS：每 6 关一处）
+const EXPECT_SHOP_FLOORS := [3, 9, 15, 21, 27, 33, 39, 45, 51, 57]
+const EXPECT_SHOP_COUNT := 10
 # ★ 第一百七十二改：用户明确要求「删掉所有的这玩意」（村民）。
 #   原来期望 6 处，现在 **0 处** —— 这是设计变更，不是放宽判据。
 const EXPECT_NPC_COUNT := 0
@@ -76,7 +76,7 @@ func _initialize() -> void:
 func _scan_all() -> void:
 	var shops: Array = []
 	var npcs: Array = []
-	for f in range(1, 11):
+	for f in range(1, int(g.get_max_floor()) + 1):
 		_enter_floor(f)
 		for y in range(11):
 			for x in range(11):
@@ -126,7 +126,7 @@ func _scan_all() -> void:
 ## 每一处商店 / 村民都必须**真的走得到**：
 ## 从该层出生点做 BFS（用游戏自己的通行规则），要求能站到它的某一侧。
 func _reachability() -> void:
-	for f in range(1, 11):
+	for f in range(1, int(g.get_max_floor()) + 1):
 		_enter_floor(f)
 		var start: Vector2i = _pc()
 		for y in range(11):
@@ -228,7 +228,7 @@ func _bfs(from: Vector2i, to: Vector2i, strict: bool = true) -> Array:
 
 ## 每一处都实际撞一次：C++ 必须返回正确 type，且**玩家不移动**。
 func _bump_and_verify() -> void:
-	for f in range(1, 11):
+	for f in range(1, int(g.get_max_floor()) + 1):
 		for y in range(11):
 			for x in range(11):
 				_enter_floor(f)
@@ -282,7 +282,7 @@ func _bump_and_verify() -> void:
 
 	# NPC 台词必须**逐层不同**（一张表被复制粘贴到十层是常见退化）
 	var texts: Dictionary = {}
-	for f in range(1, 11):
+	for f in range(1, int(g.get_max_floor()) + 1):
 		_enter_floor(f)
 		for y in range(11):
 			for x in range(11):

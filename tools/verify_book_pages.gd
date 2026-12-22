@@ -57,7 +57,7 @@ func _initialize() -> void:
 
 func _write_doc(path: String, extra: Dictionary) -> void:
 	var doc := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": 1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": 1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,
 		"gold": 0, "exp": 0, "level": 1,
 		"key_yellow": 1, "key_blue": 0, "key_red": 0,

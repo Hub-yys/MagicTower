@@ -22,7 +22,7 @@ REM          and cmd tried to execute a fragment of it as a command).
 REM ===========================================================================
 
 setlocal
-set "CLION_BIN=D:\\CLion 2026.2.3\\bin"
+set "CLION_BIN=D:\\CLion 2026.2.1\\bin"
 set "PATH=%CLION_BIN%\\mingw\\bin;%CLION_BIN%\\cmake\\win\\x64\\bin;%PATH%"
 cd /d "%~dp0"
 

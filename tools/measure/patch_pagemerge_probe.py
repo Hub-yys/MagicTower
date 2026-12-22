@@ -45,7 +45,7 @@ new = u"""	# ★ 第七十五改：**书页上**的药水点「合成」按钮�
 	#   任何一条复发，用户看到的都是"按钮能点、画面不动"。
 	await _grant([], 1)
 	var pm_doc := {
-		"version": 1, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
+		"version": 2, "floor": 1, "px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 2, "key_blue": 0, "key_red": 0,
 		"victory": false, "boss_dead": false, "grid": [], "pages": _pages_full_area(),

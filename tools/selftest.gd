@@ -407,7 +407,7 @@ func _test_static_info() -> void:
 	_check_eq(g.get_map_height(), 11, "MAP_H = 11")
 	# 格子尺寸：从 GameApi 的契约常量读，避免每次整体放大都要手改测试
 	_check_eq(g.get_tile_size(), TILE_SIZE_EXPECTED, "TILE_SIZE = " + str(TILE_SIZE_EXPECTED))
-	_check_eq(g.get_max_floor(), 10, "MAX_FLOOR = 10")
+	_check_eq(g.get_max_floor(), 58, "MAX_FLOOR = 58")
 	_check(g.get_version().length() > 0, "get_version() 非空")
 
 
@@ -574,11 +574,18 @@ func _test_pickup() -> void:
 	print("")
 	print("[拾取]")
 	var g = _new_game()
-	# 第 1 层有黄钥匙：(1,7) 一带
-	var before: int = int(g.get_stats()["key_yellow"])
-	var got := _goto_tile(g, 7)  # TILE_KEY_YELLOW
-	_check(got, "能走到第 1 层的黄钥匙格")
-	if got:
+	var max_floor := int(g.get_max_floor())
+	# 第 1 层有黄钥匙。
+	# ⚠️ 只能量「最后一格」前后的差：58 关的地图里钥匙常放在门后，
+	#   走过去的路上会先开掉一把黄门钥匙 —— 那时「拾取后 +1」就不成立了。
+	var target_key := _find_tile(g, 7)  # TILE_KEY_YELLOW
+	var key_path := _find_path(g, target_key)
+	_check(not key_path.is_empty(), "能走到第 1 层的黄钥匙格")
+	if not key_path.is_empty():
+		_walk(g, key_path.slice(0, key_path.size() - 1))
+		var before: int = int(g.get_stats()["key_yellow"])
+		var last: Vector2i = key_path[key_path.size() - 1] - g.get_player_pos()
+		g.try_move(last.x, last.y)
 		var after: int = int(g.get_stats()["key_yellow"])
 		_check_eq(after, before + 1, "拾取黄钥匙后数量 +1")
 		_check_eq(int(g.get_tile_info(g.get_player_pos().x, g.get_player_pos().y)["type"]),
@@ -599,7 +606,7 @@ func _test_pickup() -> void:
 		# 这里找一个该道具在钥匙足够时可达的楼层。
 		var found_floor := -1
 		var found_target := Vector2i(-1, -1)
-		for f in range(1, 11):
+		for f in range(1, max_floor + 1):
 			var gg = _new_game()
 			gg.reset_to_floor(f)
 			var p := _find_tile(gg, int(spec[0]))
@@ -661,7 +668,7 @@ func _test_pickup() -> void:
 	# 扫描序排在门厅那瓶之前，而它从出生点根本走不到 —— 于是 stand 恒为 (-1,-1)，
 	# 断言报的是「找不到站格」，看起来像地图坏了，实际是探针只试了一个候选。
 	# 正确做法：逐层、逐格把所有红药水都试一遍，取第一个真的能站到旁边的。
-	for f in range(1, 11):
+	for f in range(1, max_floor + 1):
 		var gg = _new_game()
 		gg.reset_to_floor(f)
 		var hit := false
@@ -730,12 +737,23 @@ func _test_doors() -> void:
 	_check_eq(int(ti["type"]), 4, "黄门 type = 4")
 	_check_eq(ti["walkable"], false, "门不可直接通行")
 
-	# 无钥匙：把红钥匙清零后去撞红门（第 10 层有红门）
-	var g2 = _new_game()
-	g2.reset_to_floor(10)
-	var red_door := _find_tile(g2, 6)
-	_check(red_door != Vector2i(-1, -1), "第 10 层存在红门")
-	_check_eq(int(g2.get_stats()["key_red"]), 0, "初始红钥匙为 0（无钥匙场景）")
+	# 无钥匙：找第一层有红门的关卡（红门从第四章起才有；旧版写死第 10 层）
+	var red_floor := -1
+	var g2 = null
+	for f in range(1, int(g.get_max_floor()) + 1):
+		var probe = _new_game()
+		probe.reset_to_floor(f)
+		if _find_tile(probe, 6) != Vector2i(-1, -1):
+			red_floor = f
+			g2 = probe
+			break
+	_check(red_floor > 0, "找得到带红门的关卡")
+	if g2 != null:
+		var red_door := _find_tile(g2, 6)
+		_check(red_door != Vector2i(-1, -1), "第 %d 层存在红门" % red_floor)
+		_check_eq(int(g2.get_stats()["key_red"]), 0, "初始红钥匙为 0（无钥匙场景）")
+	else:
+		g2 = _new_game()
 
 	# 站到红门旁边再撞（门在 (8,6) 一带，找到相邻可站格）
 	var locked_seen := false
@@ -762,9 +780,10 @@ func _test_doors() -> void:
 
 func check_door_types_exist() -> void:
 	var kinds := {4: "yellow", 5: "blue", 6: "red"}
+	var max_floor := int(_new_game().get_max_floor())
 	for t in kinds.keys():
 		var found := false
-		for f in range(1, 11):
+		for f in range(1, max_floor + 1):
 			var gg = _new_game()
 			gg.reset_to_floor(f)
 			if _find_tile(gg, int(t)) != Vector2i(-1, -1):
@@ -839,27 +858,23 @@ func _test_combat() -> void:
 					killed = true
 	_check(killed, "能击杀第 1 层怪物（预测与实际一致）")
 
-	# 打不过：塔主，初始属性必败
+	# 打不过：末层的最终 BOSS，初始属性必败。
+	# ★ 第六十六轮：BOSS 不再是固定 id=9（10 关时代只有一只），24 只 BOSS
+	#   各有各的 id，判据改问 monster_info 的 is_boss / boss_kind。
 	var g3 = _new_game()
-	g3.reset_to_floor(10)
-	var boss := _find_tile(g3, 15)  # 先找任意怪物
-	# 塔主 id = 9，找它
+	g3.reset_to_floor(int(g3.get_max_floor()))
 	var boss_pos := Vector2i(-1, -1)
 	for y in range(11):
 		for x in range(11):
 			var m3: Dictionary = g3.get_monster_info(x, y)
-			if not m3.is_empty() and int(m3["id"]) == 9:
+			if not m3.is_empty() and bool(m3.get("is_boss", false)):
 				boss_pos = Vector2i(x, y)
-	_check(boss_pos != Vector2i(-1, -1), "第 10 层存在塔主(id=9)")
+	_check(boss_pos != Vector2i(-1, -1), "末层存在 BOSS")
 	if boss_pos != Vector2i(-1, -1):
 		var bmi: Dictionary = g3.get_monster_info(boss_pos.x, boss_pos.y)
-		_check_eq(bool(bmi["can_defeat"]), false, "初始属性打不过塔主 can_defeat=false")
-		_check_eq(int(bmi["hp"]), 2500, "塔主 hp = 2500")
-		_check_eq(int(bmi["atk"]), 450, "塔主 atk = 450")
-		_check_eq(int(bmi["def"]), 220, "塔主 def = 220")
-		_check_eq(int(bmi["gold"]), 300, "塔主 gold = 300")
-		_check_eq(int(bmi["exp"]), 500, "塔主 exp = 500")
-		_check_eq(String(bmi["sprite"]), "boss", "塔主 sprite = boss")
+		_check_eq(bool(bmi["can_defeat"]), false, "初始属性打不过最终 BOSS can_defeat=false")
+		_check_eq(int(bmi.get("boss_kind", 0)), 3, "末层 BOSS 品级 = 最终(3)")
+		_check(int(bmi["hp"]) > 0 and int(bmi["atk"]) > 0, "BOSS 数值非零")
 
 
 # ---------------------------------------------------------------------------
@@ -951,25 +966,26 @@ func _test_stairs() -> void:
 
 	# 逐层验证每层都有上楼与下楼（契约 §10）
 	var ok_all := true
-	for f in range(1, 11):
+	var max_floor := int(_new_game().get_max_floor())
+	for f in range(1, max_floor + 1):
 		var gg = _new_game()
 		gg.reset_to_floor(f)
 		var has_up := _find_tile(gg, 2) != Vector2i(-1, -1)
 		var has_down := _find_tile(gg, 3) != Vector2i(-1, -1)
-		if f < 10 and not has_up:
+		if f < max_floor and not has_up:
 			ok_all = false
 			print("     第 %d 层缺少上楼" % f)
 		if f > 1 and not has_down:
 			ok_all = false
 			print("     第 %d 层缺少下楼" % f)
-	_check(ok_all, "每层都有必要的楼梯（1~9 层有上楼，2~10 层有下楼）")
+	_check(ok_all, "每层都有必要的楼梯（前 %d 层有上楼，2~%d 层有下楼）" % [max_floor - 1, max_floor])
 
 	# reset_to_floor 边界
 	var g3 = _new_game()
 	g3.reset_to_floor(0)
 	_check_eq(int(g3.get_floor()), 1, "reset_to_floor(0) 夹到 1")
 	g3.reset_to_floor(99)
-	_check_eq(int(g3.get_floor()), 10, "reset_to_floor(99) 夹到 10")
+	_check_eq(int(g3.get_floor()), max_floor, "reset_to_floor(99) 夹到 %d" % max_floor)
 
 
 # ---------------------------------------------------------------------------
@@ -1154,17 +1170,18 @@ func _test_victory_gate() -> void:
 	print("")
 	print("[通关]")
 	var g = _new_game()
-	g.reset_to_floor(10)
+	var max_floor := int(g.get_max_floor())
+	g.reset_to_floor(max_floor)
 	var exit_pos := _find_tile(g, 20)  # TILE_EXIT
-	_check(exit_pos != Vector2i(-1, -1), "第 10 层存在出口")
+	_check(exit_pos != Vector2i(-1, -1), "末层存在出口")
 	var ti: Dictionary = g.get_tile_info(exit_pos.x, exit_pos.y)
 	_check_eq(int(ti["type"]), 20, "出口 type = 20")
 	_check_eq(String(ti["sprite"]), "exit", "出口 sprite = exit")
 	_check(not g.is_victory(), "初始未通关")
 
-	# 用 search 确认出口可达且踩上去在塔主未死时不通关
+	# 用 search 确认出口可达且踩上去在 BOSS 未死时不通关
 	var g2 = _new_game()
-	g2.reset_to_floor(10)
+	g2.reset_to_floor(max_floor)
 	var stepped := false
 	for i in range(400):
 		var ep := _find_tile(g2, 20)
@@ -1191,15 +1208,15 @@ func _test_victory_gate() -> void:
 		if String(r.get("type", "")) == "victory":
 			_check(true, "踩到出口触发 victory")
 			_check(g2.is_victory(), "is_victory() 为 true")
-			_check_eq(int(g2.get_stats()["floor"]), 10, "通关时在第 10 层")
+			_check_eq(int(g2.get_stats()["floor"]), max_floor, "通关时在末层")
 			stepped = true
 			break
 		if not moved:
 			break
 	if not stepped:
-		# 塔主未死时出口是封闭的，这是正确行为
-		_check(true, "塔主未击败时出口封闭（victory 门禁生效）")
-		_check(not g2.is_victory(), "未击败塔主时 is_victory() = false")
+		# BOSS 未死时出口是封闭的，这是正确行为
+		_check(true, "BOSS 未击败时出口封闭（victory 门禁生效）")
+		_check(not g2.is_victory(), "未击败 BOSS 时 is_victory() = false")
 
 
 # ---------------------------------------------------------------------------
@@ -1297,6 +1314,7 @@ func _test_save_load() -> void:
 #  12. 日志与杂项
 # ---------------------------------------------------------------------------
 func _test_log_and_misc() -> void:
+	var max_floor := int(_new_game().get_max_floor())
 	print("")
 	print("[日志与杂项]")
 	var g = _new_game()
@@ -1339,7 +1357,7 @@ func _test_log_and_misc() -> void:
 
 	# 每层都有门（契约 §10）
 	var door_ok := true
-	for f in range(1, 11):
+	for f in range(1, max_floor + 1):
 		var gg = _new_game()
 		gg.reset_to_floor(f)
 		var has_door := (_find_tile(gg, 4) != Vector2i(-1, -1)
@@ -1352,7 +1370,7 @@ func _test_log_and_misc() -> void:
 
 	# 每层都有怪物
 	var mon_ok := true
-	for f in range(1, 11):
+	for f in range(1, max_floor + 1):
 		var gg = _new_game()
 		gg.reset_to_floor(f)
 		if _find_tile(gg, 15) == Vector2i(-1, -1):
@@ -1364,7 +1382,7 @@ func _test_log_and_misc() -> void:
 	# reset() 开局落在第 1 层出生点 '@'（空地）；
 	# reset_to_floor(f) 等价于"从下层走上来"，落点是该层的下楼楼梯。
 	var start_ok := true
-	for f in range(1, 11):
+	for f in range(1, max_floor + 1):
 		var gg = _new_game()
 		gg.reset_to_floor(f)
 		var p: Vector2i = gg.get_player_pos()

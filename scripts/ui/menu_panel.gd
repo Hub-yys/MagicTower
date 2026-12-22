@@ -9,7 +9,9 @@ extends Control
 ##
 ## ★ 铁律：这里只做呈现与转达，**不含任何游戏规则**。
 ##   存档路径由 main.gd 决定并注入（`set_save_path()`），本文件只管「点了什么」；
-##   图鉴内容整张来自 C++ 的 `get_codex_info()`，本文件一个字都不许改写它的数值。
+##   怪物 / 道具的数值来自 C++ 的 `get_codex_info()`；「升级」页展示 Qoder
+##   绘制的六品级道具美术稿，名称与设计数值来自随资源一起导入的
+##   assets/codex/upgraded_items.json，界面只排版，不计算、不改写。
 ##
 ## 为什么菜单自己是一个 Control 而不是多个场景：
 ##   项目只有一个 `main.tscn`，所有 UI 都是 `_setup_layout()` 按比例摆出来的。
@@ -23,6 +25,9 @@ const SpriteLib = preload("res://scripts/core/sprite_lib.gd")
 const MenuBackdrop = preload("res://scripts/ui/menu_backdrop.gd")
 const HoverButton = preload("res://scripts/ui/hover_button.gd")
 const WindowGeometry = preload("res://scripts/core/window_geometry.gd")
+
+## Qoder 六品级道具图鉴（9 系列 × 6 品级 = 54 枚独立图标）。
+const UPGRADED_CODEX_PATH := "res://assets/codex/upgraded_items.json"
 
 ## 界面请求，语义由 main.gd 决定（本文件不实现任何一条）。
 signal new_game_requested
@@ -62,10 +67,23 @@ var _subtitle: Label
 var _body: VBoxContainer
 var _hint: Button
 
-## 图鉴当前分类（0 怪物 / 1 道具 / 2 书页 / 3 品级）
+## 图鉴当前分类（0 怪物 / 1 道具 / 2 升级）
 var _codex_tab: int = 0
-var _codex_list: VBoxContainer
-var _codex_detail: Label
+## 「道具」页合并出来的条目（道具 + 书页物件 + 场景地块，按贴图去重），见 `_codex_object_rows()`
+var _codex_objects: Array = []
+## 「升级」页：Qoder 设计的 54 件六品级道具（懒加载，见 `_codex_upgraded_rows()`）。
+var _codex_upgraded: Array = []
+var _codex_list: GridContainer
+## 图鉴悬浮浮层（第一百七十五改）。
+## 替代原来右侧的固定详情栏 —— 用户要的是「鼠标移上去弹一个框」。
+var _codex_tooltip: PanelContainer
+var _codex_tooltip_label: Label
+## 浮层延迟显示的计时器：鼠标划过时不至于闪成一串。
+var _codex_tooltip_timer: Timer
+## 当前悬浮的条目下标（-1 = 没有）
+var _codex_hover_idx: int = -1
+## 当前悬浮的卡片节点（浮层定位参考）
+var _codex_pending_card: Control
 
 ## 设置项（由 main.gd 注入初值，改动后 emit 出去）
 var _music_gain: float = 1.0
@@ -198,12 +216,38 @@ func _display_size() -> Vector2:
 ##   我们只做 `position = (viewport - size) * 0.5`。
 ##   VBox 自己的 `get_combined_minimum_size()` 在容器排序后是准的，
 ##   而 `_relayout` 是在 `_rebuild` 之后（下一帧）调用的，读到的是最终值。
-## 图鉴两栏的可用宽度。
+## 图鉴占位（用户给的红框，按视口比例量出来的）：
+##   左右各留 4.3%，上下各留 ~8.5%，整块 = 视口宽 91.3% × 视口高 83.1%。
+##   图鉴是内容密集页，但**不许溢出屏幕** —— 红框下沿离窗口底还有 8%，
+##   卡片网格在框内滚动，而不是把最后一行切在窗口边上。
+const CODEX_RECT_R := Rect2(0.043, 0.087, 0.913, 0.831)
+
+
+## 图鉴占位（视口坐标）。
+func _codex_rect() -> Rect2:
+	var vs := _viewport_size()
+	return Rect2(vs.x * CODEX_RECT_R.position.x, vs.y * CODEX_RECT_R.position.y,
+		vs.x * CODEX_RECT_R.size.x, vs.y * CODEX_RECT_R.size.y)
+
+
+## 图鉴内容宽度 = 红框宽度。
 func _codex_w() -> float:
-	# ★ 图鉴整块宽度 = 菜单统一宽度 × 1.6，夹在 [820, 1500]。
-	#   原来用 _view_w - 100（=2300），把整个 root VBox 撑到 2300 宽，
-	#   而 root 是按最宽子项定位的，于是列表贴到屏幕最左边（实测）。
-	return clampf(_menu_item_width() * 1.6, 820.0, 1500.0)
+	return _codex_rect().size.x
+
+
+## 当前图鉴页的网格列数：怪物 / 道具 8 列；「升级」页 6 列，
+## 正好一行一个系列、六列依次为 白→绿→蓝→紫→金→红。
+func _codex_columns() -> int:
+	return 6 if _codex_tab == 2 else 8
+
+
+## 图鉴卡片边长：随当前页列数同源计算，保证网格不溢出内容宽度。
+func _codex_card_px() -> float:
+	var area := _codex_w()
+	var cols := float(_codex_columns())
+	var gaps := 10.0 * _s * (cols - 1.0)
+	var side := (area - gaps) / cols
+	return clampf(side, 56.0 * _s, 240.0 * _s)
 
 
 func _relayout() -> void:
@@ -222,19 +266,28 @@ func _relayout() -> void:
 	_root_box.custom_minimum_size = Vector2(w, 0)
 	_root_box.queue_sort()
 
-	# ★ 用**实际**最小尺寸居中，而不是传入的期望宽度。
-	#   子项可能比 `w` 宽（例如标题行 logo+文字），
-	#   按 `w` 算位置、按实际宽度绘制 → 整体偏右（实测偏 500px+）。
-	var real := _root_box.get_combined_minimum_size()
-	var rw: float = maxf(real.x, w)
-	var rh: float = real.y
+	if _page == Page.CODEX:
+		# 图鉴不居中、不按内容收 —— 钉在用户给的红框上（见 `CODEX_RECT_R`）。
+		# 高度有富余时由网格吃掉（`_build_codex` 里 scroll 是 EXPAND_FILL），
+		# 所以整块永远不会超出红框。
+		var r := _codex_rect()
+		_root_box.custom_minimum_size = Vector2(r.size.x, 0)
+		_root_box.size = r.size
+		_root_box.position = r.position
+	else:
+		# ★ 用**实际**最小尺寸居中，而不是传入的期望宽度。
+		#   子项可能比 `w` 宽（例如标题行 logo+文字），
+		#   按 `w` 算位置、按实际宽度绘制 → 整体偏右（实测偏 500px+）。
+		var real := _root_box.get_combined_minimum_size()
+		var rw: float = maxf(real.x, w)
+		var rh: float = real.y
 
-	_root_box.size = Vector2(rw, rh)
-	# ★ 用户要求「深海魔塔整体往下移一点，使之保持在图片的中间」。
-	#   几何居中时 logo 会贴在上沿（内容高），往下挪 6% 让视觉重心落回来。
-	var drop: float = rh * 0.06
-	_root_box.position = Vector2((disp.x - rw) * 0.5,
-		(disp.y - rh) * 0.5 + drop)
+		_root_box.size = Vector2(rw, rh)
+		# ★ 用户要求「深海魔塔整体往下移一点，使之保持在图片的中间」。
+		#   几何居中时 logo 会贴在上沿（内容高），往下挪 6% 让视觉重心落回来。
+		var drop: float = rh * 0.06
+		_root_box.position = Vector2((disp.x - rw) * 0.5,
+			(disp.y - rh) * 0.5 + drop)
 
 	# 子项字号随 _s
 	_title.add_theme_font_size_override("font_size", UiKit.fs(34, _s))
@@ -300,6 +353,7 @@ func set_save_paths(paths: Array) -> void:
 ## 图鉴数据（整张来自 C++ 的 get_codex_info()）。
 func set_codex(codex: Dictionary) -> void:
 	_codex = codex
+	_codex_objects = []
 	if _page == Page.CODEX:
 		_rebuild()
 
@@ -461,8 +515,8 @@ func _build_slots(loading: bool) -> void:
 		var exists := bool(sl.get("exists", false))
 		var label := "槽 %d　" % (i + 1)
 		if exists:
-			label += "第 %d 层　Lv.%d　%s" % [
-				int(sl.get("floor", 1)), int(sl.get("level", 1)),
+			label += "%s　Lv.%d　%s" % [
+				String(sl.get("level_label", "")), int(sl.get("level", 1)),
 				String(sl.get("playtime", ""))]
 		else:
 			label += "（空）"
@@ -744,7 +798,218 @@ func _settings_changed() -> void:
 	settings_changed.emit(_music_gain, _sfx_gain, _audio_enabled)
 
 
-# ================================================================ 图鉴
+# ================================================================ 图鉴悬浮浮层
+
+## 创建浮层节点（第一百七十五改）。
+##
+## 为什么挂在 MenuPanel 根上而不是卡片里：浮层必须能**画出卡片边界**，
+## 挂在卡片里会被 ScrollContainer 裁掉。所以挂在面板最外层，用 z_index 压住一切。
+func _make_codex_tooltip() -> PanelContainer:
+	var tip := PanelContainer.new()
+	tip.visible = false
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE   # 浮层不吃鼠标事件
+	tip.z_index = 200                                # 高于所有卡片
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.043, 0.114, 0.149, 0.97)   # 比面板更深一档，读得出层次
+	sb.set_corner_radius_all(int(10 * _s))
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.border_color = MtPalette.ACCENT
+	sb.content_margin_left = 14 * _s
+	sb.content_margin_right = 14 * _s
+	sb.content_margin_top = 10 * _s
+	sb.content_margin_bottom = 10 * _s
+	tip.add_theme_stylebox_override("panel", sb)
+
+	var lb := UiKit.make_label("", UiKit.fs(13, _s), MtPalette.TEXT)
+	lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lb.custom_minimum_size = Vector2(360.0 * _s, 0)
+	tip.add_child(lb)
+
+	add_child(tip)
+
+	_codex_tooltip_label = lb
+	# 延迟计时器：0.15 秒后才显示，鼠标快速划过时不会闪一串
+	_codex_tooltip_timer = Timer.new()
+	_codex_tooltip_timer.one_shot = true
+	_codex_tooltip_timer.wait_time = 0.15
+	_codex_tooltip_timer.timeout.connect(func() -> void: _commit_codex_tooltip())
+	add_child(_codex_tooltip_timer)
+
+	return tip
+
+
+## 鼠标进入卡片：记下目标，延迟 0.15 秒后真正显示。
+func _request_codex_tooltip(idx: int, card: Control) -> void:
+	_codex_hover_idx = idx
+	_codex_pending_card = card
+	if _codex_tooltip_timer != null:
+		_codex_tooltip_timer.start()
+
+
+## 计时器到点：填内容 + 定位。
+func _commit_codex_tooltip() -> void:
+	if _codex_tooltip == null or _codex_hover_idx < 0:
+		return
+	var rows: Array = _codex_rows_for_tab()
+	if _codex_hover_idx >= rows.size():
+		return
+	var e: Dictionary = rows[_codex_hover_idx]
+	_codex_tooltip_label.text = _format_codex_entry(_codex_tab, e)
+	_codex_tooltip.visible = true
+	_codex_tooltip.reset_size()
+	_place_codex_tooltip()
+
+
+## 把浮层放在悬浮卡片的右侧；右边放不下就放左侧，再不行放卡片下方 / 上方。
+## 关键是**不遮住正在看的卡片**，同时始终夹在可视区内。
+func _place_codex_tooltip() -> void:
+	if _codex_tooltip == null:
+		return
+	var vp: Vector2 = _viewport_size()
+	var m: Vector2 = get_global_mouse_position()
+	var sz: Vector2 = _codex_tooltip.size
+	var pad := 16.0 * _s
+
+	if _codex_pending_card != null and is_instance_valid(_codex_pending_card):
+		var cr: Rect2 = _codex_pending_card.get_global_rect()
+		var x := cr.position.x
+		var y := cr.position.y
+		# 优先右侧；放不下翻到左侧。
+		if cr.position.x + cr.size.x + pad + sz.x <= vp.x - pad:
+			x = cr.position.x + cr.size.x + pad
+			y = cr.position.y
+		elif cr.position.x - pad - sz.x >= pad:
+			x = cr.position.x - pad - sz.x
+			y = cr.position.y
+		elif cr.position.y + cr.size.y + pad + sz.y <= vp.y - pad:
+			x = cr.position.x
+			y = cr.position.y + cr.size.y + pad
+		else:
+			x = cr.position.x
+			y = cr.position.y - pad - sz.y
+		x = clampf(x, pad, maxf(pad, vp.x - sz.x - pad))
+		y = clampf(y, pad, maxf(pad, vp.y - sz.y - pad))
+		_codex_tooltip.position = Vector2(x, y)
+		return
+
+	var x := m.x + pad
+	var y := m.y + pad
+	# 右边放不下 -> 翻到鼠标左侧
+	if x + sz.x > vp.x - pad:
+		x = m.x - sz.x - pad
+	# 下边放不下 -> 翻到鼠标上方
+	if y + sz.y > vp.y - pad:
+		y = m.y - sz.y - pad
+	# 兜底夹取，保证永不越界
+	x = clampf(x, pad, maxf(pad, vp.x - sz.x - pad))
+	y = clampf(y, pad, maxf(pad, vp.y - sz.y - pad))
+	_codex_tooltip.position = Vector2(x, y)
+
+
+## 鼠标离开卡片：立即收起（不等待）。
+func _hide_codex_tooltip() -> void:
+	_codex_hover_idx = -1
+	_codex_pending_card = null
+	if _codex_tooltip_timer != null:
+		_codex_tooltip_timer.stop()
+	if _codex_tooltip != null:
+		_codex_tooltip.visible = false
+
+
+## 当前分类的条目列表。
+func _codex_rows_for_tab() -> Array:
+	if _codex_tab == 0:
+		return _codex.get("monsters", [])
+	if _codex_tab == 1:
+		return _codex_object_rows()
+	# 「升级」页：Qoder 画的六品级道具图鉴（9 系列 × 6 品级 = 54 件）。
+	return _codex_upgraded_rows()
+
+
+## 读取 Qoder 六品级道具图鉴数据并展平成 54 行卡片。
+##
+## 图标原稿由 Qoder 提供（icons/*_g0..g5.png，256×256 RGBA），已原样复制到
+## assets/sprites/upgraded/；名称、设计主属性与效果一并来自 Qoder 的
+## render_recipes.py / render_codex.py，导入到 assets/codex/upgraded_items.json。
+## 这一页是「美术设计稿」图鉴：不参与战斗结算，数值也不冒充当前版本规则。
+func _codex_upgraded_rows() -> Array:
+	if not _codex_upgraded.is_empty():
+		return _codex_upgraded
+	if not FileAccess.file_exists(UPGRADED_CODEX_PATH):
+		push_warning("升级图鉴数据缺失: " + UPGRADED_CODEX_PATH)
+		return []
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(UPGRADED_CODEX_PATH))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("升级图鉴数据不是合法 JSON 对象: " + UPGRADED_CODEX_PATH)
+		return []
+	var payload: Dictionary = parsed
+	var note := String(payload.get("note", ""))
+	var series_list: Array = payload.get("series", [])
+	for s in series_list:
+		if typeof(s) != TYPE_DICTIONARY:
+			continue
+		var ser: Dictionary = s
+		var grades: Array = ser.get("grades", [])
+		for g in grades:
+			if typeof(g) != TYPE_DICTIONARY:
+				continue
+			var gd: Dictionary = g
+			_codex_upgraded.append({
+				"sprite": String(gd.get("icon", "")),
+				"name": String(gd.get("name", "")),
+				"series": String(ser.get("series", "")),
+				"category": String(ser.get("category", "")),
+				"category_name": String(ser.get("category_name", "")),
+				"role": String(ser.get("role", "")),
+				"tier": String(gd.get("tier", "")),
+				"tier_color": String(gd.get("tier_color", "")),
+				"grade_index": int(gd.get("grade_index", 0)),
+				"grade_total": grades.size(),
+				"stat": String(gd.get("stat", "")),
+				"effects": gd.get("effects", []),
+				"design_note": note,
+			})
+	return _codex_upgraded
+
+
+## 「道具」页 = 游戏里出现过的**所有东西**：背包道具 + 书页物件 + 场景地块。
+##
+## 三张表按贴图去重 —— 同一张图（红药水 / 大剑 / 宝石…）在三张表里各有一条，
+## 卡片只画一张，鼠标移上去把三种身份都列出来（见 `_format_codex_entry`）。
+## 结果按「道具 → 书页物件 → 场景物件」排序，先看能用的，再看地上的。
+func _codex_object_rows() -> Array:
+	if not _codex_objects.is_empty():
+		return _codex_objects
+
+	var out: Array = []
+	var seen := {}
+	var sources := [
+		["道具", _codex.get("items", [])],
+		["书页物件", _codex.get("books", [])],
+		["场景物件", _codex.get("tiles", [])],
+	]
+	for src in sources:
+		var kind: String = src[0]
+		for e in src[1]:
+			var spr := String(e.get("sprite", ""))
+			if spr.is_empty():
+				continue
+			var part: Dictionary = e.duplicate()
+			part["kind"] = kind
+			if seen.has(spr):
+				out[seen[spr]]["parts"].append(part)
+			else:
+				seen[spr] = out.size()
+				out.append({"sprite": spr, "parts": [part]})
+
+	_codex_objects = out
+	return out
+
+
+
 
 func _build_codex() -> void:
 	# ★ 子页必须隐藏标题行 —— 否则 ROOT 的 logo 行还占着 116px，
@@ -767,17 +1032,23 @@ func _build_codex() -> void:
 			UiKit.fs(15, _s), MtPalette.DIM))
 		return
 
-	# 分类页签
+	# 分类页签（第一百七十六改：整体放大）
+	#
+	# 用户反馈「标签页太小了」。原来 96×34、字号 14，在图鉴放大到近满屏后
+	# 显得像一行小注脚。现在 168×56、字号 22，间距也拉开。
+	#
+	# 「怪物 / 道具 / 升级」三页：书页物件已并进「道具」页；「升级」页展示
+	# Qoder 画的六品级道具造型图鉴（白→绿→蓝→紫→金→红）。
 	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", int(8 * _s))
+	tabs.add_theme_constant_override("separation", int(16 * _s))
 	tabs.custom_minimum_size = Vector2(_codex_w(), 0)
 	tabs.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_body.add_child(tabs)
-	var names := ["怪物", "道具", "书页", "品级"]
+	var names := ["怪物", "道具", "升级"]
 	for i in range(names.size()):
 		var idx := i
-		var b := UiKit.make_button(names[i], Vector2(96.0 * _s, 34.0 * _s),
-			UiKit.fs(14, _s))
+		var b := UiKit.make_button(names[i], Vector2(168.0 * _s, 56.0 * _s),
+			UiKit.fs(22, _s))
 		if idx == _codex_tab:
 			b.add_theme_color_override("font_color", MtPalette.ACCENT)
 		b.pressed.connect(func() -> void:
@@ -785,34 +1056,43 @@ func _build_codex() -> void:
 			_rebuild())
 		tabs.add_child(b)
 
-	# ★ 图鉴整块固定宽度，内部两栏按比例分。
-	#   不固定的话 VBox 会把最宽的子项当宽度，其余子项各自贴边 ——
-	#   实测左侧列表贴到屏幕最左、右侧详情缩在中间（用户截图）。
-	var cw := _codex_w()
-	var split := HBoxContainer.new()
-	split.add_theme_constant_override("separation", int(16 * _s))
-	split.custom_minimum_size = Vector2(cw, 0)
-	split.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_body.add_child(split)
+	# 卡片区占满整个图鉴宽度（第一百七十五改）。
+	#
+	# 用户要求：「把右边专门用来展示详情的框干掉，详情改成弹出一个框」。
+	# 所以这里不再有左右两栏 —— 只有一块卡片网格，
+	# 详情走 _codex_tooltip 浮层（见 _show_codex_tooltip）。
+	#
+	# ★ 高度不再写死比例：红框高度由 `_relayout()` 钉死，这里让网格把
+	#   标题/页签之外剩下的高度全部吃掉（EXPAND_FILL），卡片在框内滚动。
+	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(_codex_w() * 0.52, 300.0 * _s)
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(_codex_w(), 0)
+	scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_child(scroll)
+	_body.add_child(scroll)
 
-	_codex_list = VBoxContainer.new()
-	_codex_list.add_theme_constant_override("separation", 4)
+	# 卡片网格：宽度放大后 6 列仍合适（一屏 30 张）。
+	_codex_list = GridContainer.new()
+	_codex_list.columns = _codex_columns()
+	_codex_list.add_theme_constant_override("h_separation", int(10 * _s))
+	_codex_list.add_theme_constant_override("v_separation", int(10 * _s))
 	_codex_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_codex_list)
 
-	_codex_detail = UiKit.make_label("", UiKit.fs(13, _s), MtPalette.TEXT)
-	_codex_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_codex_detail.custom_minimum_size = Vector2(_codex_w() * 0.40, 0)
-	_codex_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_codex_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_child(_codex_detail)
+	# 悬浮浮层（第一百七十五改）—— 替代原来右侧的固定详情栏。
+	#
+	# ⚠️ 浮层和它的计时器挂在**面板根**上（不能进 `_body`，会被滚动区裁掉），
+	#    所以 `_clear_body()` 清不掉它们。换页时必须自己收掉 —— 否则上一页的
+	#    浮层会原样留在屏幕上（切到「道具」页时怪物浮层还挂着）。
+	_hide_codex_tooltip()
+	if _codex_tooltip != null:
+		_codex_tooltip.queue_free()
+		_codex_tooltip = null
+	if _codex_tooltip_timer != null:
+		_codex_tooltip_timer.queue_free()
+		_codex_tooltip_timer = null
+	_codex_tooltip = _make_codex_tooltip()
 
 	_rebuild_codex_list()
 
@@ -823,133 +1103,164 @@ func _rebuild_codex_list() -> void:
 	for c in _codex_list.get_children():
 		c.queue_free()
 
-	var rows: Array = []
-	match _codex_tab:
-		0:
-			rows = _codex.get("monsters", [])
-		1:
-			rows = _codex.get("items", [])
-		2:
-			rows = _codex.get("books", [])
-		3:
-			rows = _codex.get("grades", [])
+	var rows: Array = _codex_rows_for_tab()
 
-	# ★ 每一行 = **图标 + 名称/数值**（用户「图鉴应该显示的是图片，而不是文字」）。
+	# 卡片：只画图标，不带任何文字。
 	#
-	#   图标用 `get_codex_info()` 里的 `sprite` 字段，走 `SpriteLib` 取纹理；
-	#   取不到时退化成同尺寸的占位方块，不让行高跳动。
+	# 用户要求「卡片只显示图片，文字悬浮才显示」。
+	# 卡片是一个 TextureRect + 透明 Button 覆盖层：
+	#   · Button 负责 mouse_entered / mouse_exited（TextureRect 收不到这些信号）
+	#   · 悬浮时给卡片加一圈高亮描边，视觉上确认「鼠标在这一张上」
 	for i in range(rows.size()):
 		var e: Dictionary = rows[i]
 		var idx := i
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", int(10 * _s))
-		row.custom_minimum_size = Vector2(0, 40.0 * _s)
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(_codex_card_px(), _codex_card_px())
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = MtPalette.PANEL_2
+		sb.set_corner_radius_all(int(8 * _s))
+		sb.border_width_left = 1
+		sb.border_width_top = 1
+		sb.border_width_right = 1
+		sb.border_width_bottom = 1
+		sb.border_color = MtPalette.BORDER
+		card.add_theme_stylebox_override("panel", sb)
 
 		var icon := TextureRect.new()
-		icon.custom_minimum_size = Vector2(34.0 * _s, 34.0 * _s)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var spr := String(e.get("sprite", ""))
 		if not spr.is_empty():
-			var t := SpriteLib.tex(spr)
-			if t != null:
-				icon.texture = t
-		row.add_child(icon)
-
-		var label := String(e.get("name", "?"))
-		if _codex_tab == 0:
-			label = "%s　HP %d" % [label, int(e.get("hp", 0))]
-		elif _codex_tab == 3:
-			label = "%s　攻 %d%%" % [label, int(e.get("atk_pct", 0))]
-		var lb := UiKit.make_label(label, UiKit.fs(14, _s), MtPalette.TEXT)
-		lb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(lb)
+			icon.texture = SpriteLib.tex(spr)
+		card.add_child(icon)
+		_codex_list.add_child(card)
 
 		var hit := Button.new()
 		hit.flat = true
 		hit.focus_mode = Control.FOCUS_NONE
+		hit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		hit.set_anchors_preset(Control.PRESET_FULL_RECT)
+		# 悬浮：高亮描边 + 弹出详情浮层（第一百七十五改）
+		hit.mouse_entered.connect(func() -> void:
+			sb.border_color = MtPalette.ACCENT
+			sb.bg_color = MtPalette.PANEL_2.lightened(0.18)
+			_request_codex_tooltip(idx, card))
+		# 移出：描边复原 + 立即收起浮层
+		hit.mouse_exited.connect(func() -> void:
+			sb.border_color = MtPalette.BORDER
+			sb.bg_color = MtPalette.PANEL_2
+			_hide_codex_tooltip())
 		hit.pressed.connect(func() -> void: _show_codex_detail(idx))
-		row.add_child(hit)
+		card.add_child(hit)
 
-		_codex_list.add_child(row)
-
-	if not rows.is_empty():
-		_show_codex_detail(0)
-	else:
-		_codex_detail.text = "（这一类还没有内容）"
+	# 不预填详情：等悬停（见上面注释）
 
 
+## 点击卡片时也弹浮层（第一百七十五改）。
+##
+## 原来这里是往右侧固定详情栏写文字；那个栏已经被移除，
+## 所以点击改成「立即显示浮层」，与悬停并存（悬停是延迟 0.15s，点击是立刻）。
 func _show_codex_detail(i: int) -> void:
-	var rows: Array = []
-	match _codex_tab:
-		0:
-			rows = _codex.get("monsters", [])
-		1:
-			rows = _codex.get("items", [])
-		2:
-			rows = _codex.get("books", [])
-		3:
-			rows = _codex.get("grades", [])
+	var rows: Array = _codex_rows_for_tab()
 	if i < 0 or i >= rows.size():
 		return
-	var e: Dictionary = rows[i]
-	_codex_detail.text = _format_codex_entry(_codex_tab, e)
+	_codex_hover_idx = i
+	if _codex_list != null and i < _codex_list.get_child_count():
+		_codex_pending_card = _codex_list.get_child(i)
+	else:
+		_codex_pending_card = null
+	if _codex_tooltip_timer != null:
+		_codex_tooltip_timer.stop()
+	_commit_codex_tooltip()
 
 
 ## 把一条图鉴记录排版成多行文本。
 ## ★ 这里**只排版、不计算** —— 所有数字都是 e 里的原始值。
 func _format_codex_entry(tab: int, e: Dictionary) -> String:
 	var lines: Array = []
-	match tab:
-		0:
-			lines.append("【%s】%s" % [
-				"塔主" if bool(e.get("is_boss", false)) else "怪物",
-				String(e.get("name", ""))])
+	if tab == 0:
+		lines.append("【%s】%s" % [
+			"塔主" if bool(e.get("is_boss", false)) else "怪物",
+			String(e.get("name", ""))])
+		lines.append("")
+		lines.append("生命　%d" % int(e.get("hp", 0)))
+		lines.append("攻击　%d" % int(e.get("atk", 0)))
+		lines.append("防御　%d" % int(e.get("def", 0)))
+		# 实时战斗三属性（第一百七十三改）。
+		# 放在攻防之后、收益之前：先给"怎么打"，再给"打赢拿多少"。
+		lines.append("速度　%.1f 次/秒" % float(e.get("speed", 1.0)))
+		lines.append("精准　%d" % int(e.get("accuracy", 0)))
+		lines.append("闪避　%d" % int(e.get("evasion", 0)))
+		lines.append("金币　%d" % int(e.get("gold", 0)))
+		lines.append("经验　%d" % int(e.get("exp", 0)))
+		return "\n".join(lines)
+	if tab == 2:
+		return _format_upgraded_entry(e)
+
+	# 「道具」页：一张卡片可能对应好几条记录（同一张图在道具 / 书页 / 场景
+	# 三张表里各有一条），每条一段，段与段之间空一行。
+	var parts: Array = e.get("parts", [])
+	for i in range(parts.size()):
+		var p: Dictionary = parts[i]
+		var kind := String(p.get("kind", ""))
+		if i > 0:
 			lines.append("")
-			lines.append("生命　%d" % int(e.get("hp", 0)))
-			lines.append("攻击　%d" % int(e.get("atk", 0)))
-			lines.append("防御　%d" % int(e.get("def", 0)))
-			lines.append("金币　%d" % int(e.get("gold", 0)))
-			lines.append("经验　%d" % int(e.get("exp", 0)))
-		1:
-			lines.append("【%s】%s" % [
-				"材料" if bool(e.get("is_material", false)) else "道具",
-				String(e.get("name", ""))])
+		lines.append("【%s】%s" % [
+			"材料" if kind == "道具" and bool(p.get("is_material", false)) else kind,
+			String(p.get("name", ""))])
+		lines.append("")
+		lines.append(String(p.get("desc", "")))
+		if kind == "道具":
 			lines.append("")
-			lines.append(String(e.get("desc", "")))
-			lines.append("")
-			if bool(e.get("passive", false)):
+			if bool(p.get("is_material", false)):
+				var target_name := String(p.get("target_grade_name", ""))
+				if target_name.is_empty():
+					lines.append("用途　升阶材料（不能食用，也不能摆上书页）")
+				else:
+					lines.append("用途　升阶材料：把武器或防具升到【%s】品级（不能食用，也不能摆上书页）" % target_name)
+			elif bool(p.get("passive", false)):
 				lines.append("被动生效")
-			elif bool(e.get("usable_in_combat", false)):
+			elif bool(p.get("usable_in_combat", false)):
 				lines.append("可在战斗中直接使用")
-			elif bool(e.get("usable_out_of_combat", false)):
+			elif bool(p.get("usable_out_of_combat", false)):
 				lines.append("可在非战斗状态使用")
 			else:
 				lines.append("不能直接使用（摆上书页 / 用来升阶）")
-		2:
-			lines.append("【书页物件】%s" % String(e.get("name", "")))
+		elif kind == "书页物件":
 			lines.append("")
-			lines.append(String(e.get("desc", "")))
-			lines.append("")
-			lines.append("占格　%d × %d" % [int(e.get("w", 0)), int(e.get("h", 0))])
-			if bool(e.get("can_upgrade", false)):
-				lines.append("可升阶（用对应的升阶材料）")
-		3:
-			lines.append("【%s】品级" % String(e.get("name", "")))
-			lines.append("")
-			lines.append("数值　攻击 × %d%%" % int(e.get("atk_pct", 0)))
-			var cd := int(e.get("cd_delta", 0))
-			lines.append("冷却　%s" % ("不变" if cd == 0 else "更短 %d 回合" % absi(cd)))
-			var special: Array = []
-			if bool(e.get("pierce", false)):
-				special.append("破防")
-			var ls := int(e.get("lifesteal_pct", 0))
-			if ls > 0:
-				special.append("吸血 %d%%" % ls)
-			lines.append("特效　%s" % ("无" if special.is_empty() else "、".join(special)))
+			lines.append("占格　%d × %d" % [int(p.get("w", 0)), int(p.get("h", 0))])
+			if bool(p.get("can_upgrade", false)):
+				lines.append("可升阶（用对应的升阶材料；六品级造型见图鉴「升级」页）")
+	return "\n".join(lines)
+
+
+## 「升级」页条目：Qoder 六品级图鉴。只排版 JSON 中的原始名称、设计主属性
+## 与设计效果；明确标注是美术设计稿，避免把设计数值当成当前战斗规则。
+func _format_upgraded_entry(e: Dictionary) -> String:
+	var lines: Array = []
+	var series := String(e.get("series", ""))
+	var uname := String(e.get("name", ""))
+	lines.append("【六品级图鉴 · %s】%s" % [String(e.get("category_name", "")), uname])
+	if uname == series:
+		lines.append("%s品（%d/%d）" % [
+			String(e.get("tier", "")), int(e.get("grade_index", 0)), int(e.get("grade_total", 6))])
+	else:
+		lines.append("%s系列　%s品（%d/%d）" % [
+			series, String(e.get("tier", "")), int(e.get("grade_index", 0)),
+			int(e.get("grade_total", 6))])
+	lines.append("")
+	lines.append(String(e.get("role", "")))
+	lines.append("")
+	lines.append("设计主属性　%s" % String(e.get("stat", "")))
+	var effects: Array = e.get("effects", [])
+	if not effects.is_empty():
+		lines.append("设计效果")
+		for ef in effects:
+			lines.append("· %s" % String(ef))
+	lines.append("")
+	lines.append("说明　Qoder 美术设计稿；实际规则以升阶面板为准。")
 	return "\n".join(lines)
 
 

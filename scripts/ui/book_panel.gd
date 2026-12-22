@@ -106,21 +106,39 @@ const FALLBACK_COLORS := {
 ## 网格参考点的透明度（**鼠标进入书页区时**才显示）。
 ##
 ## ★ 第二十七改（用户：「书页上铺满的格子去掉」）：原来每一格都画底色 + 格线，
-## 30 个方格把整块铺满，看起来像一张"格纸"；而 `_draw_page_outline()` 本来
-## 就在画每张页的异形轮廓 —— 两层一起画，轮廓被方格底噪埋掉了。
+## 30 个方格把整块铺满，看起来像一张"格纸"；而书页本体本来就在画每张页的
+## 异形轮廓 —— 两层一起画，轮廓被方格底噪埋掉了。
 ## 现在平时**一格不画**，只在鼠标进来时用极淡的点标出落点，摆东西有参照。
 const GRID_DOT_ALPHA := 0.22
 const GRID_DOT_R := 1.6
 
 ## 书页层（第六十轮）：每张页按下标轮着用这组色，让「这是几张不同的纸」看得出来。
 ## 纯配色，不参与任何判定 —— 页的覆盖关系一律读 C++ 给的 `page_grid`。
+##
+## ★ 第六十八轮重做美术（第四次）：前三版分别被指「不符合深海主题」「不像书页」
+## 「配色不符合、像有书的厚度」。第四版在**实际尺寸**下被指「完全没有纸张的感觉」——
+## 纸纹那类细节缩小后根本看不见，深色块放在黑底上就是一块块色板。
+##
+## 所以纸感改由**小尺寸下也成立的东西**承担：
+##   ① 纸比桌面亮（深海色的**彩纸**：潮汐青/深渊蓝/海藻绿/珊瑚紫/鲸骨青，中等明度、
+##      饱和度不低，一眼还是海色）；
+##   ② 撕纸边：纸边是一圈**浅色毛边**（彩纸撕开露出的浅色纸芯），不是硬描边；
+##   ③ 每张页一个**折角**（纸背的浅色小三角 + 折痕下的投影）；
+##   ④ 只留一层很淡的投影 —— 它是**一张薄纸**，不能有书的厚度。
+## 纸色仍然只负责区分「哪张是哪张」，判定一律读 C++。
 const PAGE_TINTS: Array[Color] = [
-	Color(0.30, 0.62, 0.66),
-	Color(0.42, 0.54, 0.76),
-	Color(0.56, 0.48, 0.72),
-	Color(0.34, 0.66, 0.50),
-	Color(0.70, 0.56, 0.40),
+	Color(0.184, 0.561, 0.588),   # 潮汐青
+	Color(0.184, 0.416, 0.659),   # 深渊蓝
+	Color(0.173, 0.541, 0.447),   # 海藻绿
+	Color(0.357, 0.310, 0.659),   # 珊瑚紫
+	Color(0.227, 0.639, 0.678),   # 鲸骨青
 ]
+## 纸面上的「海光」印线（内框 / 格线 / 拐角花饰 / 落点参考点）。
+const PAGE_LINE := Color(0.80, 0.96, 0.94)
+## 纸上的墨色（投影 / 折痕 / 道具凹槽）。
+const PAGE_INK := Color(0.020, 0.071, 0.098)
+## 纸面贴图在 SpriteLib 里的名字（缺图时退回纯色纸面）。
+const PAPER_SPRITE := "book_paper"
 
 var _s := 1.0
 var _built_for := Vector2.ZERO
@@ -205,6 +223,13 @@ var _craft_index := -1        ## `_placements` / `_stash` 的下标（不是后�
 ## 本面板只负责把 (sprite, grade, count) 画成图标。
 var _craft_icons: Control = null
 var _craft_recipe: Dictionary = {}
+## 升阶需要的材料 item_id（第一百八十改）。
+##
+## ⚠️ 为什么单独存：`_on_craft_action` 原来从 `_craft_recipe` 里读
+##   `need_item_id`，但后端把它放在 **`get_craft_info` 顶层** 而不是 `recipe` 里
+##   （recipe 只有 inputs/output/symbol），于是永远读到 -1 → 每次都弹
+##   「袋里没有对应材料」→ 用户看到的「材料都齐了却不能升级」。
+var _craft_need_item_id: int = -1
 ## 右键浮层里的「合成」按钮（第五十二改）。
 ##
 ## 拖拽已经不负责合成了（第五十一改），这里是唯一的入口。
@@ -315,6 +340,8 @@ func apply_rect(p: Vector2, s: Vector2) -> void:
 	position = p
 	size = s
 	if _built_for.is_equal_approx(s):
+		# 尺寸没变但位置可能变了：浮层要重新算居中（第一百七十八改）
+		_place_craft_center()
 		return
 	_built_for = s
 	_rebuild()
@@ -451,16 +478,27 @@ func _build() -> void:
 	add_child(_toast)
 
 	# ---- 右键合成/升阶信息浮层（第六十三轮）------------------------------
-	# 位置：紧贴副标题（`_sub` 在 pad*0.55+22*_s，高 18*_s）下沿，
-	# 所以 22+20 正好让浮层不压住副标题文字、又盖住格盘上半部分。
-	# **不动 `_page` / `_box` / `_page_rect` 任何一个参数** —— 见 `_craft_box` 注释。
-	# ★ 第二十九改：多了一行图标配方（44*s），浮层高度 96 → 140。
-	#   96 的时候正文最后一行会被挤出浮层下沿。
-	var craft_h: float = 140.0 * _s
-	_craft_box = UiKit.make_panel(Vector2(inner_w, craft_h),
-		MtPalette.PANEL_2, MtPalette.BORDER, int(8.0 * _s))
-	_craft_box.position = Vector2(pad, pad * 0.55 + 22.0 * _s + 20.0 * _s)
-	_craft_box.size = Vector2(inner_w, craft_h)
+	# ★ 第一百七十八改：从右栏内嵌改成**屏幕中央弹出**（用户要求
+	#   「这个升级弹框放到游戏中间来」）。
+	#
+	#   原来 `_craft_box` 是 `book_panel` 的子节点、定位在右栏内部
+	#   （`position = pad, ...`），玩家要盯着右栏小块看。现在它作为
+	#   独立浮层挂在 Main 下（由 `main.gd` 的 `_layout_craft_overlay`
+	#   或本类的 `_place_craft_center` 统一摆到视口中央）。这里仍然
+	#   建在 book_panel 下，但定位改由 `_place_craft_center()` 计算
+	#   **相对本面板的屏幕中心坐标**。
+	# 高度跟着字号放大（第一百八十一改）：140 → 180。
+	# 字号从 11 涨到 15 后，三行正文 + 图标行占的高度变多，
+	# 140 会把最后一行裁掉（实测截图里「材料够了——点右上角…」被切）。
+	var craft_h: float = 180.0 * _s
+	# 弹框尺寸（第一百八十一改）：从右栏内嵌挪到屏幕中央后，玩家反馈「显示得太小了」。
+	# 原来宽度用 `inner_w`（右栏内宽 ≈514），居中后显得像张小纸条。
+	# 现在按视口比例取宽（0.46 视口宽，夹在 [620, 1180]），高 240*s。
+	# 字号同步放大一档（19 / 16 / 13 → 见下面各标签）。
+	var craft_w: float = clampf(_viewport_w() * 0.46, 620.0, 1180.0)
+	_craft_box = UiKit.make_panel(Vector2(craft_w, craft_h),
+		MtPalette.PANEL_2, MtPalette.BORDER, int(12.0 * _s))
+	_craft_box.size = Vector2(craft_w, craft_h)
 	_craft_box.z_index = 60          # 盖住格盘/袋子，但在拖拽影子（200）之下
 	_craft_box.visible = false
 	# STOP 而不是 IGNORE：这一层要吃掉「点一下关掉它」的那次点击，
@@ -468,19 +506,22 @@ func _build() -> void:
 	_craft_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	_craft_box.gui_input.connect(_on_craft_input)
 	add_child(_craft_box)
+	_place_craft_center()
 
-	var craft_in_w: float = inner_w - 16.0 * _s
-	_craft_title = UiKit.make_label("", UiKit.fs(13, _s), MtPalette.ACCENT)
-	_craft_title.position = Vector2(8.0 * _s, 6.0 * _s)
-	_craft_title.size = Vector2(craft_in_w, 18.0 * _s)
+	# 内部内容也要跟着放大（第一百八十一改）：字号、图标行高度、边距。
+	var craft_in_w: float = craft_w - 32.0 * _s
+	var craft_title_h: float = 30.0 * _s
+	_craft_title = UiKit.make_label("", UiKit.fs(20, _s), MtPalette.ACCENT)
+	_craft_title.position = Vector2(16.0 * _s, 12.0 * _s)
+	_craft_title.size = Vector2(craft_in_w, craft_title_h)
 	_craft_box.add_child(_craft_title)
 
 	# 图标配方行：`Z = X + Y`。自己 `_draw()`，内容由 `_craft_recipe` 驱动。
 	var icons_c := RecipeView.new()
 	icons_c.host = self
 	icons_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icons_c.position = Vector2(8.0 * _s, 24.0 * _s)
-	icons_c.size = Vector2(craft_in_w, 44.0 * _s)
+	icons_c.position = Vector2(16.0 * _s, 52.0 * _s)
+	icons_c.size = Vector2(craft_in_w, 64.0 * _s)
 	_craft_icons = icons_c
 	_craft_box.add_child(icons_c)
 
@@ -488,20 +529,20 @@ func _build() -> void:
 	var act := Button.new()
 	act.text = "合成"
 	act.visible = false
-	act.position = Vector2(craft_in_w - 64.0 * _s, 30.0 * _s)
-	act.size = Vector2(64.0 * _s, 26.0 * _s)
-	act.add_theme_font_size_override("font_size", UiKit.fs(12, _s))
+	act.position = Vector2(craft_in_w - 80.0 * _s, 56.0 * _s)
+	act.size = Vector2(80.0 * _s, 44.0 * _s)
+	act.add_theme_font_size_override("font_size", UiKit.fs(18, _s))
 	act.pressed.connect(_on_craft_action)
 	_craft_action = act
 	_craft_box.add_child(act)
 
-	_craft_body = UiKit.make_label("", UiKit.fs(11, _s), MtPalette.TEXT)
+	_craft_body = UiKit.make_label("", UiKit.fs(15, _s), MtPalette.TEXT)
 	# ui_kit 没有 autowrap 辅助，必须自己设：lines 里最长的句子（
 	# 「拖到武器或防具上，就能把它升到【XX】品级。」）会超过面板宽度，
 	# 不换行就会顶出浮层右边被裁掉 —— 而玩家最想看的正是那句。
 	_craft_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_craft_body.position = Vector2(8.0 * _s, 72.0 * _s)
-	_craft_body.size = Vector2(craft_in_w, craft_h - 78.0 * _s)
+	_craft_body.position = Vector2(16.0 * _s, 124.0 * _s)
+	_craft_body.size = Vector2(craft_in_w, craft_h - 136.0 * _s)
 	_craft_box.add_child(_craft_body)
 
 	# 拖拽时跟着鼠标走的影子块。放在本面板上、z_index 抬高，
@@ -892,22 +933,14 @@ func _make_bag_icon(idx: int, sz: float, icon_idx: int = -1) -> Control:
 	icon.texture = SpriteLib.tex(String(it.get("sprite", "")))
 	card.add_child(icon)
 
-	# ★ 第五十改：品级描边保留（它是信息，不是装饰），但改成**紧贴贴图**
-	#   的一圈，而不是卡片矩形的外框 —— 否则一个圆药瓶配一个方框很怪。
-	#   白色（grade<=1）不画，和书页上的规则一致。
-	var gcol := _grade_col(it)
-	if gcol.a > 0.0 and icon.texture != null:
-		# ★ 第五十三改：框画在**贴图的不透明内容**外面，而不是卡片矩形外面。
-		#   贴图是 96×96 正方形、四周有透明边距（药瓶只占中间一条），
-		#   直接套方框会得到一个远离道具的框 —— 用户读作"填充"。
-		var ring := Panel.new()
-		ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var pad_r := 3.0 * _s
-		ring.position = icon.position - Vector2(pad_r, pad_r)
-		ring.size = icon.size + Vector2(pad_r, pad_r) * 2.0
-		ring.add_theme_stylebox_override("panel",
-			UiKit.panel_style(Color(0, 0, 0, 0), gcol, 2, int(10.0 * _s)))
-		card.add_child(ring)
+	# ★ 第一百八十一改：**去掉道具袋图标的品级描边**（用户：「这个框去掉」）。
+	#
+	#   第五十改时给袋里图标画了一圈紧贴贴图的品级色框（绿/紫/金/红）。
+	#   但袋子里堆着多个图标时，每个都套一圈彩色方框 → 视觉噪音很重，
+	#   玩家第一眼看到的是「一堆框」而不是道具本身。
+	#   品级信息仍然保留在别处：书页上已摆放的物件仍有品级描边、
+	#   右键浮层里有品级名、悬停副标题里也有。
+	#   所以这里直接不画 ring，不删 `_grade_col`（书页那边还要用）。
 
 	if icon.texture == null:
 		# 缺图兜底：没有贴图时，"道具本身"就只能用一块色 + 名字首字表示。
@@ -1056,11 +1089,10 @@ func _compact_detail(d: Dictionary) -> String:
 ## 由 PageView 在它自己的 `_draw()` 里回调 —— 这时 draw_* 方法才合法。
 ## 坐标一律是 **PageView 局部坐标**（`_page_rect` 也是局部坐标）。
 ##
-## 画层顺序（第六十轮加的「书页层」在最下）：
-##   1. 面板底
-##   2. 每格底色 —— **有书页覆盖的格子亮，没有的压暗**。这是整层书页机制唯一
-##      需要玩家「一眼看出」的东西：暗格摆不了东西。
-##   3. 书页轮廓 —— 沿着每张页的边缘描线，让「这是三张独立的页」看得出来。
+## 画层顺序：
+##   1. 桌面（书封底板）
+##   2. 书页本体 —— 投影 → 纸面 → 页内格线 → 内框 → 海光描边
+##   3. 落点参考点（只在鼠标进来时）
 ##   4. 已摆放的物件
 ##   5. 拖拽落点预览
 func draw_page(view: Control) -> void:
@@ -1073,30 +1105,29 @@ func draw_page(view: Control) -> void:
 	var oy := _page_rect.position.y
 	var font: Font = view.get_theme_default_font()
 
-	# 书页底（半透明深色 + 边框），格子画在上面
-	view.draw_rect(_page_rect.grow(6.0 * _s),
-		Color(0.05, 0.14, 0.18, 0.92), true)
-	view.draw_rect(_page_rect.grow(6.0 * _s),
-		MtPalette.BORDER, false, 2.0 * _s)
-
-	# ---- 2. 网格参考点（**只在鼠标进入书页区时**画）
-	#
-	# ★ 第二十七改：这一整段原来画的是「每格底色 + 每格格线」，
-	#   30 个方格把整块铺满 —— 用户要的就是去掉它。
-	#   现在平时一格不画；只在指针进来时用极淡的点标出落点，
-	#   让"要往哪儿放"有个参照，静止时是一块干净的纸。
-	if _hover_page >= 0 or _hover_cell.x >= 0 or not _drag.is_empty():
-		var dot: Color = Color(0.62, 0.86, 0.90, GRID_DOT_ALPHA)
-		var dr: float = GRID_DOT_R * _s
-		for gy in range(_bh):
-			for gx in range(_bw):
-				var cx := ox + (float(gx) + 0.5) * c
-				var cy := oy + (float(gy) + 0.5) * c
-				view.draw_circle(Vector2(cx, cy), dr, dot)
-
-	# ---- 3. 书页轮廓：只描「这张页的边缘」，不描它内部的格线
+	_draw_desk(view)
+	# 投影先一次画完：混在各自的纸面里画的话，后画的页会把影子压在先画那张的纸面上。
+	# 两层很淡的影子 —— 纸被微微掀起一点，但**没有厚度**（书页就是一张薄纸）。
+	var loops: Array[PackedVector2Array] = []
+	var flaps: Array[PackedVector2Array] = []
 	for pi in range(_pages.size()):
-		_draw_page_outline(view, pi, c, ox, oy)
+		var loop := _page_loop(pi, c, ox, oy)
+		var flap := PackedVector2Array()
+		if loop.size() >= 3:
+			var cut := _chamfer_corner(loop, 0.24 * c)
+			loop = cut[0]
+			flap = cut[1]
+		loops.append(loop)
+		flaps.append(flap)
+		if loop.size() < 3:
+			continue
+		view.draw_colored_polygon(_shift_poly(loop, Vector2(2.0, 3.0) * _s),
+			Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.50))
+		view.draw_colored_polygon(_shift_poly(loop, Vector2(4.5, 6.5) * _s),
+			Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.26))
+	for pi in range(_pages.size()):
+		_draw_page_sheet(view, pi, loops[pi], flaps[pi], c, ox, oy)
+	_draw_cell_dots(view, c, ox, oy)
 	# ---- 4. 已摆放的物件（多格合并成一个块）
 	for i in range(_placements.size()):
 		var p: Dictionary = _placements[i]
@@ -1123,12 +1154,23 @@ func draw_page(view: Control) -> void:
 		# 现在的规则：**贴图是主角，纯色退成衬托**。缺图（`SpriteLib.tex()` 返回
 		# null，比如 dagger/spear 还没有美术）才让纯色块当主角并补名字兜底。
 		var tex: Texture2D = SpriteLib.tex(String(p.get("sprite", "")))
-		# 衬托底色：比原来淡得多，只为了在页底色上圈出「这件东西占哪几格」。
-		var alpha := 0.10 if dragging_this else 0.22 * dim
-		view.draw_rect(r2, Color(col.r, col.g, col.b, alpha), true)
+		# 衬托底色：纸面上的一格「凹槽」，只为了圈出「这件东西占哪几格」。
+		var well := StyleBoxFlat.new()
+		well.bg_color = Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b,
+			0.10 if dragging_this else 0.16 * dim)
+		well.border_color = Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b,
+			0.12 if dragging_this else 0.22 * dim)
+		well.set_border_width_all(1)
+		well.set_corner_radius_all(int(5.0 * _s))
+		view.draw_style_box(well, r2)
 		if i == _hover and not dragging_this:
-			view.draw_rect(r2, Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g,
-				MtPalette.ACCENT.b, 0.55), false, 1.8 * _s)
+			var hl := StyleBoxFlat.new()
+			hl.draw_center = false
+			hl.border_color = Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g,
+				MtPalette.ACCENT.b, 0.9)
+			hl.set_border_width_all(int(maxf(2.0, 2.0 * _s)))
+			hl.set_corner_radius_all(int(5.0 * _s))
+			view.draw_style_box(hl, r2)
 		if tex != null:
 			# 贴图是 96×96 正方形，占格可能是 1×3 这种长条。
 			# 直接铺满整块会把它拉变形，所以取块内**居中的正方形**来放 ——
@@ -1158,8 +1200,12 @@ func draw_page(view: Control) -> void:
 		#   画在贴图**之后**，否则会被贴图盖住一半。
 		var gcol := _grade_col(p)
 		if gcol.a > 0.0:
-			view.draw_rect(r2.grow(1.5 * _s), Color(gcol.r, gcol.g, gcol.b,
-				0.95 * dim), false, 2.0 * _s)
+			var gb := StyleBoxFlat.new()
+			gb.draw_center = false
+			gb.border_color = Color(gcol.r, gcol.g, gcol.b, 0.95 * dim)
+			gb.set_border_width_all(int(maxf(2.0, 2.0 * _s)))
+			gb.set_corner_radius_all(int(6.0 * _s))
+			view.draw_style_box(gb, r2.grow(1.5 * _s))
 
 	# 拖拽中：把「松手会落在哪几格」画出来（绿色=看起来放得下，红=看起来不行）。
 	# ⚠️ 这只是预览，**不代替 C++ 的裁决** —— 松手后照样走 place/move，由 C++ 定夺。
@@ -1190,72 +1236,363 @@ func draw_page(view: Control) -> void:
 			view.draw_rect(dr, hc, false, 2.0 * _s)
 
 
-## 这张页的轮廓：逐格判断四条边，只有「邻居不归这张页」的那条边才描。
-## 这样多格页看起来是**一整块异形**，而不是一堆方格子拼起来的。
-func _draw_page_outline(view: Control, pi: int, c: float, ox: float, oy: float) -> void:
+## 桌面：书页铺在上面的那块深色底板（书封）。
+func _draw_desk(view: Control) -> void:
+	var r := _page_rect.grow(6.0 * _s)
+	view.draw_rect(r, Color(0.020, 0.062, 0.086, 0.96), true)
+	# 贴边一圈压暗：纸才浮得起来
+	view.draw_rect(r.grow(-2.0 * _s), Color(0.0, 0.0, 0.0, 0.28), false, 5.0 * _s)
+	view.draw_rect(r, MtPalette.BORDER, false, 2.0 * _s)
+	view.draw_rect(r.grow(-4.0 * _s), Color(MtPalette.BORDER.r, MtPalette.BORDER.g,
+		MtPalette.BORDER.b, 0.35), false, 1.0 * _s)
+	# 四角包角
+	var k := 15.0 * _s
+	var corner_col := Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g,
+		MtPalette.ACCENT.b, 0.55)
+	for sgn in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		var px := r.position.x if sgn.x > 0.0 else r.end.x
+		var py := r.position.y if sgn.y > 0.0 else r.end.y
+		view.draw_line(Vector2(px, py), Vector2(px + sgn.x * k, py), corner_col, 2.0 * _s)
+		view.draw_line(Vector2(px, py), Vector2(px, py + sgn.y * k), corner_col, 2.0 * _s)
+
+
+## 落点参考点（**只在鼠标进入书页区时**画）。
+##
+## ★ 第二十七改：原来这里画的是「每格底色 + 每格格线」，30 个方格把整块铺满 ——
+##   用户要的就是去掉它。现在平时一格不画，只在指针进来时用很淡的点标出落点。
+##   纸是深青色的，所以有页的格用海光点，没页的格仍然用更淡的海光点。
+func _draw_cell_dots(view: Control, c: float, ox: float, oy: float) -> void:
+	if _hover_page < 0 and _hover_cell.x < 0 and _drag.is_empty():
+		return
+	var dr: float = GRID_DOT_R * _s
+	for gy in range(_bh):
+		for gx in range(_bw):
+			var on_page := _page_owner(gx, gy) >= 0
+			var dot: Color = Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.45) \
+				if on_page else Color(0.62, 0.86, 0.90, GRID_DOT_ALPHA)
+			view.draw_circle(Vector2(ox + (float(gx) + 0.5) * c,
+				oy + (float(gy) + 0.5) * c), dr, dot)
+
+
+## 一张书页本体：纸面 → 做旧边 → 页内格线 → 内框 → 撕纸毛边 → 折角
+##（投影在 `draw_page` 里统一先画）。
+##
+## 页的形状**不自己算** —— 覆盖关系一律读 C++ 给的 `page_grid`（`_page_owner()`），
+## 这里只是把「这张页占哪些格」走成一条闭合折线，再按纸的样子画出来。
+## `loop` 已经是**切掉折角之后**的折线，`flap` 是折回来的那一小片三角。
+func _draw_page_sheet(view: Control, pi: int, loop: PackedVector2Array,
+		flap: PackedVector2Array, c: float, ox: float, oy: float) -> void:
 	if pi < 0 or pi >= _pages.size():
 		return
-	var pg: Dictionary = _pages[pi]
-	var cells: Array = pg.get("cells_rel", [])
-	var base: Color = PAGE_TINTS[pi % PAGE_TINTS.size()]
-	var col := Color(base.r, base.g, base.b, 0.85)
-	if pi == _hover_page:
-		col = Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.95)
-	var x0 := int(pg.get("x", 0))
-	var y0 := int(pg.get("y", 0))
-	# ★ 第二十七改：格底色去掉之后，页本身需要**一点点**填充才看得出"这是张纸"。
-	#   只填这张页真正占的格（异形，不是包围盒），alpha 很低 —— 它只是让页有体积，
-	#   不是把格子画回来。原来 `draw_page` 里那层 0.30 的逐格底色就承担这个作用，
-	#   但它同时也把"格"画了出来；挪到这里之后，填充边界由页形状决定。
-	var fill := Color(base.r, base.g, base.b, 0.16)
-	if pi == _hover_page:
-		fill = Color(base.r, base.g, base.b, 0.26)
-	for rel0 in cells:
-		var fx: int = x0 + int(rel0[0])
-		var fy: int = y0 + int(rel0[1])
-		view.draw_rect(Rect2(ox + float(fx) * c, oy + float(fy) * c, c, c), fill, true)
-	var thick := 2.0 * _s
-	# ★ 第二十八改：**按段合并**，不再逐格画。
-	#
-	#   原来对每一格分别判断四条边、各画一条 `left+in1 → left+c-in1` 的短线。
-	#   缩进 `in1=1.5*s` 是为了拐角不叠出去，但代价是**每段两头各短 1.5px**：
-	#   一条 4 格长的边被切成 4 段、段间留 3px 空隙 —— 2× 放大一看就是一排虚线。
-	#   现在先把「这一行/这一列上连续的边」扫成区间，一段只画一条线。
-	var in1 := 1.5 * _s
-	var owner := func(gx: int, gy: int) -> int:
-		return _page_owner(gx, gy)
-	# ---- 水平边（上边界 / 下边界）
-	for gy in range(-1, _bh):
-		for edge in [0, 1]:
-			var run := -1
-			for gx in range(0, _bw + 1):
-				var inside_cell := (gx < _bw)
-				var has := false
-				if inside_cell and owner.call(gx, gy) == pi:
-					has = (owner.call(gx, gy + 1) != pi) if edge == 0 else (owner.call(gx, gy - 1) != pi)
-				if has and run < 0:
-					run = gx
-				elif not has and run >= 0:
-					var yy := oy + float(gy + 1) * c if edge == 0 else oy + float(gy) * c
-					view.draw_line(Vector2(ox + float(run) * c + in1, yy),
-						Vector2(ox + float(gx) * c - in1, yy), col, thick)
-					run = -1
-	# ---- 垂直边（左边界 / 右边界）
-	for gx in range(-1, _bw):
-		for edge in [0, 1]:
-			var run := -1
-			for gy in range(0, _bh + 1):
-				var inside_cell := (gy < _bh)
-				var has := false
-				if inside_cell and owner.call(gx, gy) == pi:
-					has = (owner.call(gx + 1, gy) != pi) if edge == 0 else (owner.call(gx - 1, gy) != pi)
-				if has and run < 0:
-					run = gy
-				elif not has and run >= 0:
-					var xx := ox + float(gx + 1) * c if edge == 0 else ox + float(gx) * c
-					view.draw_line(Vector2(xx, oy + float(run) * c + in1),
-						Vector2(xx, oy + float(gy) * c - in1), col, thick)
-					run = -1
+	if (_pages[pi].get("cells_rel", []) as Array).is_empty():
+		return
+	var tint: Color = PAGE_TINTS[pi % PAGE_TINTS.size()]
+	var hovered := (pi == _hover_page)
+	if loop.size() < 3:
+		# 轮廓走不通（形状不连通 / 有洞）：退回逐格画，功能不受影响。
+		_draw_page_cells(view, pi, c, ox, oy, tint, hovered)
+		return
+
+	# 1) 纸面：圆角 + 撕边；贴图按格盘位置取，同一张页跨格连续。
+	#    只做很轻的上亮下暗 —— 它是**一张薄纸**，不能靠明暗去暗示厚度。
+	var paper := _deckle(_round_poly(loop, 4.0 * _s), pi, 1.1 * _s)
+	var top := tint.lightened(0.05)
+	var bot := tint.darkened(0.06)
+	if hovered:
+		top = top.lightened(0.08)
+		bot = bot.lightened(0.08)
+	var y0 := oy
+	var y1 := oy + c * float(_bh)
+	var tex: Texture2D = SpriteLib.tex(PAPER_SPRITE)
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	for p in paper:
+		var t := clampf((p.y - y0) / maxf(1.0, y1 - y0), 0.0, 1.0)
+		cols.append(top.lerp(bot, t))
+		uvs.append(Vector2(clampf((p.x - ox) / (c * float(_bw)), 0.0, 1.0),
+			clampf((p.y - oy) / (c * float(_bh)), 0.0, 1.0)))
+	if tex != null:
+		view.draw_polygon(paper, cols, uvs, tex)
+	else:
+		view.draw_polygon(paper, cols)
+
+	# 1b) 做旧：贴着纸边往里压一圈暗 —— 旧纸的边总是比中间深。
+	#     两道都画在**纸内**（往里收了再描），否则会压到相邻那张页的纸面上。
+	var aged_a := _round_poly(_inset_poly(loop, 4.0 * _s), 3.0 * _s)
+	aged_a.append(aged_a[0])
+	view.draw_polyline(aged_a, Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.15),
+		8.0 * _s, true)
+	var aged_b := _round_poly(_inset_poly(loop, 2.0 * _s), 2.0 * _s)
+	aged_b.append(aged_b[0])
+	view.draw_polyline(aged_b, Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.18),
+		4.0 * _s, true)
+
+	# 2) 页内格线 + 一道海浪水印（主题落点）
+	_draw_page_ruling(view, pi, c, ox, oy)
+	_draw_page_wave(view, pi, c, ox, oy)
+
+	# 3) 内框：往里收一圈的海光细线 + 拐角上的小圆点（印在纸上的双线框）。
+	#    收得比描边深不少 —— 贴着边画就变成玻璃砖的「高光边」了。
+	var inset := _inset_poly(loop, 7.0 * _s)
+	var inner := _round_poly(inset, 3.0 * _s)
+	inner.append(inner[0])
+	view.draw_polyline(inner, Color(PAGE_LINE.r, PAGE_LINE.g, PAGE_LINE.b, 0.26),
+		1.0 * _s, true)
+	for q in inset:
+		view.draw_circle(q, 1.7 * _s,
+			Color(PAGE_LINE.r, PAGE_LINE.g, PAGE_LINE.b, 0.48))
+
+	# 4) 撕纸边：彩纸撕开露出的**浅色纸芯** —— 小尺寸下唯一还看得见的「这是纸」。
+	#    先压一道很细的墨线把相邻两张页分开，再把浅色毛边盖在上面。
+	var edge := paper.duplicate()
+	edge.append(paper[0])
+	view.draw_polyline(edge, Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.80),
+		3.0 * _s, true)
+	view.draw_polyline(edge, tint.lightened(0.34), 1.7 * _s, true)
+	if hovered:
+		view.draw_polyline(edge, Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g,
+			MtPalette.ACCENT.b, 0.95), 2.6 * _s, true)
+
+	# 5) 折角：纸背的浅色小三角 + 折痕下的一道投影
+	if flap.size() == 3:
+		view.draw_colored_polygon(_shift_poly(flap, Vector2(1.5, 2.5) * _s),
+			Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.42))
+		view.draw_colored_polygon(flap, tint.lightened(0.50))
+		var fold := flap.duplicate()
+		fold.append(flap[0])
+		view.draw_polyline(fold, Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.55),
+			1.0 * _s, true)
+
+
+## 页内格线：同一张页里相邻两格之间的那条线（不画页的外轮廓）。
+func _draw_page_ruling(view: Control, pi: int, c: float, ox: float, oy: float) -> void:
+	var ink := Color(PAGE_LINE.r, PAGE_LINE.g, PAGE_LINE.b, 0.16)
+	var w := maxf(1.0, 1.0 * _s)
+	for gy in range(_bh):
+		for gx in range(_bw):
+			if _page_owner(gx, gy) != pi:
+				continue
+			if _page_owner(gx + 1, gy) == pi:
+				var xx := ox + float(gx + 1) * c
+				view.draw_line(Vector2(xx, oy + float(gy) * c),
+					Vector2(xx, oy + float(gy + 1) * c), ink, w)
+			if _page_owner(gx, gy + 1) == pi:
+				var yy := oy + float(gy + 1) * c
+				view.draw_line(Vector2(ox + float(gx) * c, yy),
+					Vector2(ox + float(gx + 1) * c, yy), ink, w)
+
+
+## 页内的一行海浪水印：每排格子中间一道正弦波，只画在这张页真正占的格子里。
+## 相位按全局 x 算，所以同一张页跨格时波是连着的。
+func _draw_page_wave(view: Control, pi: int, c: float, ox: float, oy: float) -> void:
+	var col := Color(PAGE_LINE.r, PAGE_LINE.g, PAGE_LINE.b, 0.26)
+	for gy in range(_bh):
+		var x0 := 0
+		while x0 < _bw:
+			if _page_owner(x0, gy) != pi:
+				x0 += 1
+				continue
+			var x1 := x0
+			while x1 < _bw and _page_owner(x1, gy) == pi:
+				x1 += 1
+			var xa := ox + float(x0) * c + 7.0 * _s
+			var xb := ox + float(x1) * c - 7.0 * _s
+			x0 = x1
+			if xb - xa < 6.0:
+				continue
+			var yc := oy + (float(gy) + 0.5) * c
+			var pts := PackedVector2Array()
+			var n := maxi(8, int((xb - xa) / (4.0 * _s)))
+			for k in range(n + 1):
+				var x := lerpf(xa, xb, float(k) / float(n))
+				pts.append(Vector2(x, yc + sin(x / (9.0 * _s)) * 3.4 * _s))
+			view.draw_polyline(pts, col, 1.1 * _s, true)
+
+
+## 轮廓走不通时的兜底：逐格画纸块（形状仍然只读 `_page_owner()`）。
+func _draw_page_cells(view: Control, pi: int, c: float, ox: float, oy: float,
+		tint: Color, hovered: bool) -> void:
+	var edge_col := Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g,
+		MtPalette.ACCENT.b, 0.95) if hovered \
+		else Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b, 0.85)
+	for gy in range(_bh):
+		for gx in range(_bw):
+			if _page_owner(gx, gy) != pi:
+				continue
+			var r := Rect2(ox + float(gx) * c, oy + float(gy) * c, c, c)
+			view.draw_rect(r, tint, true)
+			view.draw_rect(r, edge_col, false, 1.8 * _s)
+
+
+# ------------------------------------------------------------ 书页轮廓几何
+
+## 把这张页真正占的格子走成一条**闭合折线**（只留拐角），格盘局部像素坐标。
+##
+## 走法：每格把「邻居不归这张页」的那条边记成一条有向边（顺时针），再从任意一条
+## 边出发首尾相接。走不通、或者围出来的面积和格数对不上，就返回空数组 ——
+## 调用方退回逐格画，绝不画出一条错的轮廓。
+func _page_loop(pi: int, c: float, ox: float, oy: float) -> PackedVector2Array:
+	var edges := {}
+	var total := 0
+	var cell_n := 0
+	for gy in range(_bh):
+		for gx in range(_bw):
+			if _page_owner(gx, gy) != pi:
+				continue
+			cell_n += 1
+			if _page_owner(gx, gy - 1) != pi:
+				_push_edge(edges, Vector2i(gx, gy), Vector2i(gx + 1, gy))
+				total += 1
+			if _page_owner(gx + 1, gy) != pi:
+				_push_edge(edges, Vector2i(gx + 1, gy), Vector2i(gx + 1, gy + 1))
+				total += 1
+			if _page_owner(gx, gy + 1) != pi:
+				_push_edge(edges, Vector2i(gx + 1, gy + 1), Vector2i(gx, gy + 1))
+				total += 1
+			if _page_owner(gx - 1, gy) != pi:
+				_push_edge(edges, Vector2i(gx, gy + 1), Vector2i(gx, gy))
+				total += 1
+	if total < 4 or edges.is_empty():
+		return PackedVector2Array()
+
+	var start: Vector2i = edges.keys()[0]
+	var cur := start
+	var raw: Array[Vector2i] = []
+	while raw.size() <= total:
+		raw.append(cur)
+		var outs: Array = edges.get(cur, [])
+		if outs.is_empty():
+			return PackedVector2Array()
+		var nxt: Vector2i = outs.pop_back()
+		edges[cur] = outs
+		cur = nxt
+		if cur == start:
+			break
+	if cur != start or raw.size() != total:
+		return PackedVector2Array()
+	for k in edges.keys():
+		if not (edges[k] as Array).is_empty():
+			return PackedVector2Array()
+
+	# 面积对账：围出来的面积必须正好等于格数，否则说明走出了一圈假的轮廓
+	var area2 := 0
+	var n := raw.size()
+	for i in range(n):
+		var a := raw[i]
+		var b := raw[(i + 1) % n]
+		area2 += a.x * b.y - b.x * a.y
+	if absi(area2) != cell_n * 2:
+		return PackedVector2Array()
+	if area2 < 0:
+		raw.reverse()
+
+	var out := PackedVector2Array()
+	for i in range(n):
+		var p := raw[i]
+		var prev := raw[(i - 1 + n) % n]
+		var next := raw[(i + 1) % n]
+		if (p - prev) != (next - p):      # 去掉共线点，只留真正的拐角
+			out.append(Vector2(ox + float(p.x) * c, oy + float(p.y) * c))
+	if out.size() < 3:
+		return PackedVector2Array()
+	return out
+
+
+func _push_edge(edges: Dictionary, a: Vector2i, b: Vector2i) -> void:
+	if not edges.has(a):
+		edges[a] = []
+	(edges[a] as Array).append(b)
+
+
+func _shift_poly(poly: PackedVector2Array, d: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in poly:
+		out.append(p + d)
+	return out
+
+
+## 把**最靠左上**的那个拐角切掉一个小三角（折角）。
+##
+## 返回 `[切完的折线, 折回来的那片三角]`。挑「x+y 最小」的顶点：简单多边形在
+## 这个方向上的极值点一定是凸角，切出来的折角永远朝外，不会翻进纸里。
+func _chamfer_corner(poly: PackedVector2Array, k: float) -> Array:
+	var n := poly.size()
+	if n < 3:
+		return [poly, PackedVector2Array()]
+	var best := 0
+	var best_v := INF
+	for i in range(n):
+		var v := poly[i].x + poly[i].y
+		if v < best_v:
+			best_v = v
+			best = i
+	var p := poly[best]
+	var prev := poly[(best - 1 + n) % n]
+	var next := poly[(best + 1) % n]
+	var u := (prev - p).normalized()
+	var w := (next - p).normalized()
+	var kk := minf(k, minf(p.distance_to(prev), p.distance_to(next)) * 0.4)
+	var a := p + u * kk
+	var b := p + w * kk
+	var out := PackedVector2Array()
+	for i in range(n):
+		if i == best:
+			out.append(a)
+			out.append(b)
+		else:
+			out.append(poly[i])
+	return [out, PackedVector2Array([a, b, p + (u + w) * kk])]
+
+
+## 拐角倒圆：每个拐角换成一段四分之一圆弧。
+func _round_poly(poly: PackedVector2Array, r: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := poly.size()
+	for i in range(n):
+		var p := poly[i]
+		var prev := poly[(i - 1 + n) % n]
+		var next := poly[(i + 1) % n]
+		var u := (p - prev).normalized()
+		var v := (next - p).normalized()
+		var rr := minf(r, minf(p.distance_to(prev), p.distance_to(next)) * 0.45)
+		var ctr := p - u * rr + v * rr
+		out.append(p - u * rr)
+		out.append(ctr + (-v * cos(PI / 6.0) + u * sin(PI / 6.0)) * rr)
+		out.append(ctr + (-v * cos(PI / 3.0) + u * sin(PI / 3.0)) * rr)
+		out.append(p + v * rr)
+	return out
+
+
+## 往里收一圈（顺时针折线，内侧 = 行进方向左手边）。
+func _inset_poly(poly: PackedVector2Array, d: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := poly.size()
+	for i in range(n):
+		var p := poly[i]
+		var u := (p - poly[(i - 1 + n) % n]).normalized()
+		var v := (poly[(i + 1) % n] - p).normalized()
+		out.append(p + (Vector2(-u.y, u.x) + Vector2(-v.y, v.x)) * d)
+	return out
+
+
+## 毛边：把长边切成小段并做确定性的小幅抖动，让纸边不是一条死直线。
+func _deckle(poly: PackedVector2Array, seedv: int, amp: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := poly.size()
+	var step := 7.0 * _s
+	for i in range(n):
+		var a := poly[i]
+		var b := poly[(i + 1) % n]
+		out.append(a)
+		var d := b - a
+		var steps := int(d.length() / step)
+		if steps < 2:
+			continue
+		var nrm := Vector2(-d.y, d.x).normalized()
+		for k in range(1, steps):
+			var t := float(k) / float(steps)
+			out.append(a + d * t + nrm * (_jitter(seedv * 7919 + i * 131 + k, 3) * amp))
+	return out
 
 
 ## 由 BagView 在它自己的 `_draw()` 里回调。坐标是 BagView 局部坐标。
@@ -2309,6 +2646,9 @@ func _show_craft(src: String, index: int) -> void:
 	# ★ 图标配方：原样交给 RecipeView，界面不做任何判断。
 	_craft_recipe = info.get("recipe", {}) if info.get("recipe") is Dictionary else {}
 	_craft_kind = String(info.get("kind", ""))
+	# ★ 第一百八十改：升阶材料 id 在后端顶层 `need_item_id`，不在 recipe 里。
+	#   存下来给 `_on_craft_action` 用（原来从 recipe 里读 → 永远 -1）。
+	_craft_need_item_id = int(info.get("need_item_id", -1))
 	# ★ 第五十二改：按钮只读后端给的 kind / symbol，不自己推断。
 	if _craft_action != null:
 		var rk := String(info.get("kind", ""))
@@ -2323,16 +2663,19 @@ func _show_craft(src: String, index: int) -> void:
 			_craft_action.text = "升阶" if rsym == "=" else "材料不足"
 		else:
 			_craft_action.visible = false
-		# 按钮靠右，宽度随文字变长要重算，否则「材料不足」会被截断
+		# 按钮靠右，宽度随文字变长要重算，否则「材料不足」会被截断。
+		# 字号/最小宽度跟弹框放大后的尺寸对齐（第一百八十一改：18 / 80 / 44）。
 		var fnt: Font = _craft_action.get_theme_default_font()
 		if fnt != null:
 			var tw: float = fnt.get_string_size(_craft_action.text, HORIZONTAL_ALIGNMENT_LEFT,
-				-1, UiKit.fs(12, _s)).x
-			_craft_action.size.x = maxf(64.0 * _s, tw + 20.0 * _s)
-			_craft_action.position.x = craft_in_w_of_box() - _craft_action.size.x - 8.0 * _s
+				-1, UiKit.fs(18, _s)).x
+			_craft_action.size.x = maxf(80.0 * _s, tw + 28.0 * _s)
+			_craft_action.position.x = craft_in_w_of_box() - _craft_action.size.x - 16.0 * _s
 	if _craft_icons != null:
 		_craft_icons.set("recipe", _craft_recipe)
 		_craft_icons.queue_redraw()
+	# 每次显示都重新居中一次：窗口可能被玩家调过大小/拖过位置（第一百七十八改）
+	_place_craft_center()
 	_craft_box.visible = true
 
 
@@ -2367,7 +2710,10 @@ func _on_craft_action() -> void:
 			_do_merge(bag_i, -1, other)
 			return
 		if String(_craft_kind) == "upgrade":
-			var mat := _find_material_bag(int(info.get("need_item_id", -1)))
+			# ⚠️ 第一百八十改：从 `_craft_need_item_id` 读（后端顶层字段）。
+			#   原来读 `_craft_recipe.get("need_item_id")` —— recipe 里没这个键，
+			#   永远得 -1 → 弹「袋里没有对应材料」→ 材料齐了也升不了。
+			var mat := _find_material_bag(_craft_need_item_id)
 			if mat < 0:
 				toast("袋里没有对应材料", MtPalette.DIM)
 				return
@@ -2396,7 +2742,7 @@ func _on_craft_action() -> void:
 			_do_merge(partner, book_i, -1)
 			return
 		if String(_craft_kind) == "upgrade":
-			var mat2 := _find_material_bag(int(info.get("need_item_id", -1)))
+			var mat2 := _find_material_bag(_craft_need_item_id)
 			if mat2 < 0:
 				toast("袋里没有对应材料", MtPalette.DIM)
 				return
@@ -2475,11 +2821,51 @@ func _find_material_bag(item_id: int) -> int:
 	return -1
 
 
+## 合成/升阶浮层当前是否显示（第一百七十八改）。
+##
+## 为什么需要这个：浮层从右栏挪到屏幕中央后，**落在棋盘区域上方**。
+## `main.gd` 的 `_input` 会优先拦截棋盘上的点击（拿去攻击/寻路），
+## 于是「合成 / 升阶」按钮永远收不到点击 —— 实测 2-l-4/5/6 三条合并断言全红。
+## 把浮层算进「有面板开着」，主输入就会放行，事件才能正常落到按钮上。
+func is_craft_open() -> bool:
+	return _craft_box != null and _craft_box.visible
+
+
+## 视口宽度（画布逻辑像素）。用于弹框这类「按屏幕比例定尺寸」的元素。
+func _viewport_w() -> float:
+	var v: Vector2 = get_viewport_rect().size
+	return v.x if v.x > 0.0 else 2400.0
+
+
 ## `_craft_box` 的内宽（按钮要靠右定位）。
 func craft_in_w_of_box() -> float:
 	if _craft_box == null:
 		return 0.0
 	return _craft_box.size.x - 16.0 * _s
+
+
+## 把合成/升阶浮层摆到**屏幕正中央**（第一百七十八改）。
+##
+## 用户要求：「这个升级弹框放到游戏中间来」。
+##
+## `_craft_box` 是 `book_panel` 的子节点，坐标相对本面板；
+## 而本面板的全局位置是 `position`（Main 给的是画布坐标）。
+## 所以「屏幕中心」在本地坐标里 = 视口中心 - 本面板 position。
+##
+## ⚠️ 必须用 `get_viewport_rect().size` 拿视口尺寸（画布逻辑像素），
+##   不能用 `size` / `get_global_rect()` —— 在带 stretch 的视口下
+##   两者不是同一套坐标，直接相减会偏一截（项目里多次踩过）。
+func _place_craft_center() -> void:
+	if _craft_box == null:
+		return
+	var vp: Vector2 = get_viewport_rect().size
+	# 本面板在画布坐标系里的原点
+	var origin: Vector2 = position
+	# 浮层在本地坐标系里的居中位置
+	var local_center: Vector2 = vp * 0.5 - origin
+	_craft_box.position = Vector2(
+		round(local_center.x - _craft_box.size.x * 0.5),
+		round(local_center.y - _craft_box.size.y * 0.5))
 
 
 func _on_craft_input(event: InputEvent) -> void:
@@ -2519,9 +2905,9 @@ class RecipeView:
 	var host: Control = null
 	var recipe: Dictionary = {}
 
-	const ICON := 34.0
-	const GAP := 7.0
-	const OPS := 16.0
+	const ICON := 44.0
+	const GAP := 9.0
+	const OPS := 20.0
 
 	func _draw() -> void:
 		if recipe.is_empty():

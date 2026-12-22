@@ -21,7 +21,7 @@ func _run() -> void:
 
 	# F7 的暗墙在 (6,8)。把玩家放到 (6,9)（正下方），朝向朝上。
 	var doc := {
-		"version": 1, "floor": 7,
+		"version": 2, "floor": 7,
 		"px": 6, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 0, "key_blue": 0, "key_red": 0,

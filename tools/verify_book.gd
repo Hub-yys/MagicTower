@@ -623,7 +623,7 @@ func _grant_by_load(items: Array, floor_no: int = 3) -> bool:
 	for pair in items:
 		bag_arr.append({"id": int(pair[0]), "count": int(pair[1])})
 	var doc := {
-		"version": 1,
+		"version": 2,
 		"floor": floor_no,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 1000, "max_hp": 1000, "atk": 10, "def": 10,

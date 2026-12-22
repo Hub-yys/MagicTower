@@ -16,7 +16,7 @@ func _run() -> void:
 	api.call("set_monster_ai_enabled", false)
 
 	var doc := {
-		"version": 1, "floor": 5,
+		"version": 2, "floor": 5,
 		"px": 1, "py": 9, "fx": 0, "fy": -1,
 		"hp": 5000, "max_hp": 5000, "atk": 100, "def": 50, "gold": 0,
 		"exp": 0, "level": 1, "key_yellow": 9, "key_blue": 9, "key_red": 9,

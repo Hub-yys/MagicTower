@@ -43,6 +43,21 @@ public:
 	int get_tile_size() const;
 	int get_max_floor() const;
 
+	// ---- 章节 / 关卡（第六十六轮：6 章 58 关）---------------------------
+	// 表现层**只许**用这两个接口换算「章-关」，不要自己写区间表：
+	// 章节边界只在 game_data.h 的 chapter_table() 里，改章节结构时不会漏改 UI。
+	int get_chapter() const;             // 1..6
+	int get_index_in_chapter() const;    // 章内序号（1 基）
+	String get_level_label() const;      // "3-7"
+	// 任意一层的「章-关」标签 —— 换层横幅要显示**目标层**，那时还没切过去。
+	String get_level_label_of(int level) const;
+	String get_chapter_name() const;     // 当前章名，如「珊瑚回廊」
+	String get_chapter_name_of(int level) const;
+	// 本关 BOSS 状态：{chapter, index, label, has_boss, cleared,
+	//                  bosses:[{id, name, kind, alive}]}
+	// 表现层用它决定「楼梯/出口上锁」的提示与 HUD 上的 BOSS 标记。
+	Dictionary get_level_info() const;
+
 	// ---- 状态查询 -------------------------------------------------------
 	int get_floor() const;
 	Vector2i get_player_pos() const;
@@ -223,6 +238,18 @@ public:
 	Dictionary combat_strike();
 	// 结束战斗：怪物已死则清格并让玩家走进去，返回 type=combat 的汇总结果。
 	Dictionary end_combat();
+	// ---- 第一百七十二改：实时战斗驱动 ----
+	// 表现层每帧调用，推进 delta 秒。双方各自按 1/speed 的节奏出手。
+	// 返回这一帧内发生的所有出手事件（可能 0 条，也可能多条）。
+	//   事件形如 { kind: "player_hit"|"player_miss"|"enemy_hit"|"enemy_miss"
+	//              | "kill" | "player_died", dmg, ... }
+	Array combat_tick(double delta);
+	// 当前命中率（0..1），给 UI 展示；target_is_player=true 时算敌人打玩家。
+	double hit_chance(bool attacker_is_player) const;
+	/// 命中率纯函数：hit = acc/(acc+eva)，夹到 [5%, 95%]。不依赖战斗状态。
+	static double hit_chance_static(int acc, int eva);
+	// 战斗统计（出手次数 / miss 次数 / 已用时），给 UI 与探针。
+	Dictionary combat_stats() const;
 	// 是否正在逐回合战斗中。
 	bool is_in_combat() const;
 	// 当前战斗对象状态（非战斗中返回空字典）。
@@ -257,6 +284,13 @@ private:
 	int m_max_hp = mt::INIT_MAX_HP;
 	int m_atk = mt::INIT_ATK;
 	int m_def = mt::INIT_DEF;
+	// ---- 第一百七十二改：实时战斗三属性（独立成长线，不跟等级走）----
+	//   这三项只能通过特定道具提升，升级不会自动涨 ——
+	//   用户要求「做成独立成长线」。
+	//   speed_x10 用 ×10 整数存，避免浮点误差（10 = 每秒 1.0 刀）。
+	int m_speed_x10 = mt::INIT_SPEED_X10;
+	int m_accuracy = mt::INIT_ACCURACY;
+	int m_evasion = mt::INIT_EVASION;
 	// ★ 第六十一轮：宝石按比例给加成之后，「基准」必须**不含宝石自己**，
 	//   否则就是复利：每颗宝石都按「已含前面所有宝石」的属性算 8%，
 	//   20 颗下来就是 1.08^20 ≈ 4.7 倍。实测过这个复利 —— F10 攻击
@@ -282,7 +316,6 @@ private:
 	int m_key_red = mt::INIT_KEY_RED;
 
 	bool m_victory = false;
-	bool m_boss_dead = false;
 	bool m_shop_open = false;
 
 	// ------- 商店货架 -----------------------------------------------------
@@ -291,6 +324,11 @@ private:
 	// 是为了让存档可复现、且不受平台 stdlib 差异影响）。
 	int m_shop_offers[mt::SHOP_OFFER_COUNT] = {};
 	uint32_t m_shop_rng = 0x9E3779B9u;
+	/// 战斗专用 RNG（与商店分开，避免开箱子影响战斗命中序列）。
+	uint32_t m_combat_rng = 0x2545F491u;
+	/// 战斗命中的随机数（xorshift，同存档可复现）。
+	uint32_t combat_rand();
+
 	/// 重新抽取货架（不检查金币，调用方负责）。
 	void roll_shop_offers();
 
@@ -352,6 +390,16 @@ private:
 	int m_cb_dealt = 0;       // 我方累计造成的伤害
 	int m_cb_taken = 0;       // 我方累计损失
 	bool m_cb_dead = false;   // 怪物已被砍死
+	// ---- 第一百七十二改：实时战斗状态 ----
+	//   旧的 combat_strike() 是“点一下打一回合”；实时战斗改成
+	//   由表现层每帧调用 combat_tick(delta)，双方各自按
+	//   interval = 1 / speed 的节奏出手。见 REALTIME_COMBAT_DESIGN.md。
+	double m_rt_player_cd = 0.0; // 玩家距下次出手的剩余秒数
+	double m_rt_enemy_cd = 0.0;  // 敌人距下次出手的剩余秒数
+	double m_rt_elapsed = 0.0;   // 战斗已进行秒数
+	int m_rt_player_swings = 0;  // 玩家出手次数（含 miss）
+	int m_rt_enemy_swings = 0;   // 敌人出手次数（含 miss）
+	int m_rt_misses = 0;         // 玩家 miss 次数（给 UI 展示命中率）
 
 	// ------- 怪物 AI ------------------------------------------------------
 	bool m_ai_enabled = true;
@@ -375,6 +423,9 @@ private:
 	Dictionary make_result(const char *type, bool ok) const;
 	Dictionary stats_dict() const;
 	Dictionary shop_dict() const;
+	/// 打碎一块暗墙（裂缝墙），把它变成空地。
+	/// 暗墙现在必须**主动攻击**才碎，不再靠走路撞；见 begin_combat()。
+	void destroy_fake_wall(int x, int y);
 	/// 货架上第 index 个商品对应的池定义；空位返回 nullptr。
 	const mt::ShopItemDef *offer_item(int index) const;
 	void apply_shop_effect(const mt::ShopItemDef &item);
@@ -384,6 +435,22 @@ private:
 	const mt::Cell &cell_at(int x, int y) const;
 	bool in_bounds(int x, int y) const;
 	bool is_walkable(const mt::Cell &cell) const;
+
+	// ---- BOSS 门禁（第六十六轮）-----------------------------------------
+	// 规则：**本关的 BOSS 全灭**才能上楼 / 出出口。
+	//   · 普通关没有 BOSS ⇒ 永远放行（行为与旧版一致）；
+	//   · 4-15 是双 BOSS ⇒ 两只都死了才算清；
+	//   · 6-6 的出口由最终 BOSS 把守。
+	//
+	// ★ 为什么用「扫格子」而不是记一个 m_boss_dead 标志：
+	//   旧版只有一个 BOSS、一个标志位。58 关里 BOSS 有 24 个、还有同关双体，
+	//   标志位要么变成数组、要么在存读档时和格子状态对不上账（读档后标志说
+	//   「BOSS 死了」而格子上怪还在，就是一个玩家能撞见的死锁）。
+	//   格子本身就是存档的一部分（grid_overrides），扫格子天然自洽。
+	int level_bosses_alive(int level) const;
+	bool level_bosses_cleared(int level) const;
+	// 本关还活着的第一只 BOSS 的名字（没有活的就返回泛称），只用于日志文案。
+	String level_boss_name(int level) const;
 
 	// 战斗结算：可战胜返回 true 并写出损血/金币/经验
 	bool resolve_combat(int monster_id, int &out_loss, int &out_gold, int &out_exp) const;
