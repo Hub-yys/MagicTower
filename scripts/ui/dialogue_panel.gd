@@ -123,15 +123,15 @@ func show_monster_info(mon: Dictionary, player_cell: Vector2i, mon_cell: Vector2
 		if safe:
 			lines.append("★ 可以无伤击杀（你的防御已完全抵消它的攻击）")
 		else:
-			lines.append("● 可以击败，但你将损失 %d 点生命" % dmg)
+			lines.append("● 可以击败")
 	else:
 		if dmg > 0:
-			lines.append("✖ 目前打不过：硬拼会损失 %d 点生命" % dmg)
+			lines.append("✖ 目前打不过，先提升实力吧")
 		else:
 			lines.append("✖ 目前打不过：你的攻击不足以破防，先提升实力吧")
 
 	lines.append("")
-	lines.append("左键点击它即可攻击")
+	lines.append("右键点击它：自动寻路并战斗")
 
 	# 用 dialogue 面板展示，但关掉打字机（信息面板要一次看全）
 	_open = true

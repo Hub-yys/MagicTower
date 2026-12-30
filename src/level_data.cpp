@@ -104,7 +104,7 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
 
         // ==== 2-2 ====
         "###########",
-        "#.g$#...#<#",
+        "#.g$#J..#<#",
         "#pCp#...#a#",
         "##Y#......#",
         "#.....1.1.#",
@@ -119,7 +119,7 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
         "###########",
         "#by.#.p##<#",
         "#.C.#gC##M#",
-        "##Y#.#Y#..#",
+        "##Y#K#Y#..#",
         "#.pg......#",
         "#..1##.1..#",
         "#...##....#",
@@ -132,7 +132,7 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
         "###########",
         "#<.#y$#gp##",
         "#a##C.#C.##",
-        "#...#Y.Y#.#",
+        "#L..#Y.Y#.#",
         "#.........#",
         "#.y1Y#.1y.#",
         "#..#Cp#.1.#",
@@ -143,7 +143,7 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
 
         // ==== 2-5 ====
         "###########",
-        "#>........#",
+        "#>O.......#",
         "#..P....g.#",
         "#...###...#",
         "#.y#.y.#..#",
@@ -156,7 +156,7 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
 
         // ==== 2-6 ====
         "###########",
-        "#>......a<#",
+        "#>Q.....a<#",
         "#.p.p..####",
         "#.$.1.#.G.#",
         "#.....YC..#",
@@ -169,7 +169,7 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
 
         // ==== 2-7 ====
         "###########",
-        "#>.....#G.#",
+        "#>T....#G.#",
         "#....P.YCp#",
         "#..1.1.#.p#",
         "#.1....####",
@@ -182,7 +182,7 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
 
         // ==== 2-8 ====
         "###########",
-        "#>.....#C.#",
+        "#>U....#C.#",
         "#......YP$#",
         "#..1.1.####",
         "#.p....#G.#",
@@ -195,7 +195,7 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
 
         // ==== 2-9 ====
         "###########",
-        "#>....$...#",
+        "#>V...$...#",
         "#....y....#",
         "#..p......#",
         "#..1#Y#...#",
@@ -912,6 +912,31 @@ bool decode_char(char c, int level_index, Cell &out) {
 			return true;
 		case 'D':
 			out.type = TILE_SHIELD;
+			return true;
+		// 书页装备/道具的地图拾取点（走上去进背包，可摆上书页）。
+		case 'J':
+			out.type = TILE_DAGGER;
+			return true;
+		case 'K':
+			out.type = TILE_SPEAR;
+			return true;
+		case 'L':
+			out.type = TILE_ELIXIR;
+			return true;
+		case 'O':
+			out.type = TILE_BOMB;
+			return true;
+		case 'Q':
+			out.type = TILE_REVIVE;
+			return true;
+		case 'T':
+			out.type = TILE_SCROLL_TP;
+			return true;
+		case 'U':
+			out.type = TILE_ORB_ATK;
+			return true;
+		case 'V':
+			out.type = TILE_ORB_DEF;
 			return true;
 		case 'N':
 			out.type = TILE_NPC;

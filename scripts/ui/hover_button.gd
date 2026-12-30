@@ -24,6 +24,7 @@ var _normal_color: Color = MtPalette.TEXT
 var _hover_color: Color = MtPalette.ACCENT
 
 var _tween: Tween
+var _kb_focus := false
 
 
 func setup(text: String, font_size: int, size_px: Vector2) -> void:
@@ -52,11 +53,25 @@ func _update_pivot() -> void:
 func _on_enter() -> void:
 	if disabled:
 		return
+	_kb_focus = false
 	_animate_to(HOVER_SCALE, _hover_color)
 
 
 func _on_exit() -> void:
+	if _kb_focus:
+		return
 	_animate_to(1.0, _normal_color)
+
+
+## 菜单键盘导航：↑↓ 选中的按钮和鼠标悬浮一样放大、变强调色；
+## 不使用 Control 的 focus 框（用户已明确去掉菜单外框）。
+func set_keyboard_focus(on: bool) -> void:
+	if disabled:
+		_kb_focus = false
+		_animate_to(1.0, _normal_color)
+		return
+	_kb_focus = on
+	_animate_to(HOVER_SCALE if on else 1.0, _hover_color if on else _normal_color)
 
 
 func _animate_to(target_scale: float, target_color: Color) -> void:

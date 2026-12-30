@@ -146,6 +146,15 @@ enum TileType {
 	//     撞一下破除。经典魔塔最有辨识度的设计：地图上有看不见的门。
 	TILE_CHEST = 21,
 	TILE_FAKE_WALL = 22,
+	// 书页装备/道具的地图掉落格：踩上去进背包，之后可自由摆上书页。
+	TILE_DAGGER = 23,
+	TILE_SPEAR = 24,
+	TILE_ELIXIR = 25,
+	TILE_BOMB = 26,
+	TILE_REVIVE = 27,
+	TILE_SCROLL_TP = 28,
+	TILE_ORB_ATK = 29,
+	TILE_ORB_DEF = 30,
 };
 
 // ---------------------------------------------------------------------------
@@ -321,7 +330,7 @@ constexpr int SHOP_REFRESH_COST = 20;
 ///   材料只进袋子、不能吃、不能摆上书页，唯一用途是升级武器
 ///   （见 `MagicTower/src/bag_data.h` 的 `upgrade_material_target_grade`）。
 ///   价格按品级递增：越往上越贵，让「升到红」是真的要攒一阵。
-constexpr int SHOP_POOL_COUNT = 19;
+constexpr int SHOP_POOL_COUNT = 24;
 
 inline const std::array<ShopItemDef, SHOP_POOL_COUNT> &shop_pool() {
 	// ★ 第六十轮（用户 m02503 需求 2 + 需求 4）改写过 desc：
@@ -346,7 +355,7 @@ inline const std::array<ShopItemDef, SHOP_POOL_COUNT> &shop_pool() {
 			{ "key_yellow", "黄钥匙", "黄钥匙 +1（立刻到手，不进袋子）", 20, SHOP_KEY_YELLOW, 1 },
 			{ "key_blue", "蓝钥匙", "蓝钥匙 +1（立刻到手，不进袋子）", 50, SHOP_KEY_BLUE, 1 },
 			{ "key_red", "红钥匙", "红钥匙 +1（立刻到手，不进袋子）", 90, SHOP_KEY_RED, 1 },
-			{ "potion_red", "深海灵药", "进袋子。摆上书页后每 12 回合回满生命，可用 2 次", 70, SHOP_HP, 900 },
+			{ "elixir", "深海灵药", "进袋子。摆上书页后每 12 回合回满生命，可用 2 次", 70, SHOP_HP, 900 },
 			{ "gem_red", "利刃打磨", "进袋子。摆上书页后常驻攻击 +8%（至少 10）", 60, SHOP_ATK, 6 },
 			{ "gem_blue", "甲壳硬化", "进袋子。摆上书页后常驻防御 +2%（至少 5）", 60, SHOP_DEF, 6 },
 			{ "gold", "深海珍珠", "攻击 +2、防御 +2（立刻到手，不进袋子）", 55, SHOP_ATK, 2 },
@@ -354,11 +363,18 @@ inline const std::array<ShopItemDef, SHOP_POOL_COUNT> &shop_pool() {
 			// ---- 武器升阶材料（第六十一轮，用户 m04097 需求 2）----
 			// 物品类：进袋子，不能吃。用法是把袋子里的它拖到武器或防具上（见
 			// `MagicGame::upgrade_book_item`）。价格按品级递增。
-			{ "gem_up_green", "淬潮石", "进袋子。升阶材料：把一件武器或防具升到绿色品级", 45, SHOP_ATK, 0 },
-			{ "gem_up_blue", "凝露珠", "进袋子。升阶材料：把一件武器或防具升到蓝色品级", 90, SHOP_ATK, 0 },
-			{ "gem_up_purple", "深渊紫晶", "进袋子。升阶材料：把一件武器或防具升到紫色品级", 170, SHOP_ATK, 0 },
-			{ "gem_up_gold", "鎏金珊瑚", "进袋子。升阶材料：把一件武器或防具升到金色品级", 300, SHOP_ATK, 0 },
-			{ "gem_up_red", "炽血珊瑚", "进袋子。升阶材料：把一件武器或防具升到红色品级", 520, SHOP_ATK, 0 },
+			// 高阶材料的金币价格拉开档次，给后期大量金币一个实际出口。
+			{ "gem_up_green", "淬潮石", "进袋子。升阶材料：把一件武器或防具升到绿色品级", 60, SHOP_ATK, 0 },
+			{ "gem_up_blue", "凝露珠", "进袋子。升阶材料：把一件武器或防具升到蓝色品级", 180, SHOP_ATK, 0 },
+			{ "gem_up_purple", "深渊紫晶", "进袋子。升阶材料：把一件武器或防具升到紫色品级", 420, SHOP_ATK, 0 },
+			{ "gem_up_gold", "鎏金珊瑚", "进袋子。升阶材料：把一件武器或防具升到金色品级", 800, SHOP_ATK, 0 },
+			{ "gem_up_red", "炽血珊瑚", "进袋子。升阶材料：把一件武器或防具升到红色品级", 1500, SHOP_ATK, 0 },
+			// ---- 书页装备/道具补充上架（池下标 19..23，与 shop_pool_item_id 对齐）----
+			{ "dagger", "淬毒短匕", "进袋子。摆上书页后每 2 回合追加伤害，随品级成长", 95, SHOP_ATK, 15 },
+			{ "spear", "骨刺长矛", "进袋子。摆上书页后每 4 回合追加伤害并无视防御，随品级成长", 140, SHOP_ATK, 35 },
+			{ "bomb", "深海炸弹", "进袋子。摆上书页后每 8 回合削怪物 25% 满血（至少 400），耐久 3", 85, SHOP_ATK, 400 },
+			{ "revive", "潮汐之心", "进袋子。摆上书页后致死时自动消耗：HP 回满并获得 1 回合无敌", 220, SHOP_HP, 900 },
+			{ "scroll_tp", "回城卷轴", "进袋子。摆上书页后点一下传送回本层落点", 40, SHOP_HP, 0 },
 	} };
 	return items;
 }
@@ -541,7 +557,7 @@ struct TileMeta {
 
 // 下标即 TileType 值
 inline const TileMeta &tile_meta(int type) {
-	static const std::array<TileMeta, 23> meta = { {
+	static const std::array<TileMeta, 31> meta = { {
 			{ "floor", "地板", true },             // 0  空地
 			{ "wall", "墙", false },               // 1  墙
 			{ "stairs_up", "上楼", true },         // 2  上楼
@@ -577,8 +593,16 @@ inline const TileMeta &tile_meta(int type) {
 			{ "chest", "宝箱", true },             // 21
 			// 暗墙：sprite 必须与真墙相同，否则"暗"就没意义了
 			{ "wall", "暗墙", false },             // 22
+			{ "dagger", "淬毒短匕", true },       // 23 书页开火件，拾取进背包
+			{ "spear", "骨刺长矛", true },        // 24 书页开火件，拾取进背包
+			{ "elixir", "深海灵药", true },       // 25 书页自动回满，拾取进背包
+			{ "bomb", "深海炸弹", true },         // 26 书页自动爆破，拾取进背包
+			{ "revive", "潮汐之心", true },       // 27 书页复活件，拾取进背包
+			{ "scroll_tp", "回城卷轴", true },    // 28 书页传送工具，拾取进背包
+			{ "gem_red", "攻击宝珠", true },      // 29 书页常驻件（区别于即时生效的红宝石）
+			{ "gem_blue", "防御宝珠", true },     // 30 书页常驻件（区别于即时生效的蓝宝石）
 	} };
-	if (type < 0 || type >= 23) {
+	if (type < 0 || type >= static_cast<int>(meta.size())) {
 		return meta[TILE_WALL];
 	}
 	return meta[type];

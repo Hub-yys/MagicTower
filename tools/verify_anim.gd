@@ -87,6 +87,18 @@ func _run() -> void:
 		"idle 帧数与 ANIM_SPEC 一致（实际 " + str(fi.size()) + "）")
 	_check(fw.size() == int(spec["walk_right"][0]),
 		"walk_right 帧数与 ANIM_SPEC 一致（实际 " + str(fw.size()) + "）")
+	# v4：Qoder 重画的四向步态全部接入，每向 8 帧、来自 anim_v4 新稿，
+	# 一个完整循环跨两格（两只脚各迈一步），四向节奏一致。
+	for action in ["walk_down", "walk_up", "walk_left", "walk_right"]:
+		var frames: Array = board._anim_tex(action)
+		_check(frames.size() == 8 and frames.size() == int(spec[action][0]),
+			"%s 使用 8 帧循环（实际 %d）" % [action, frames.size()])
+		_check(frames.size() > 0 and String(frames[0].resource_path).contains("anim_v4"),
+			"%s 取自 Qoder v4 重画稿（%s）" % [action, frames[0].resource_path if frames.size() > 0 else "无"])
+		_check(int(board.WALK_CYCLE_FRAMES.get(action, 0)) == 8,
+			"%s 的步态循环帧数为 8" % action)
+		_check(is_equal_approx(float(board.WALK_CYCLE_GRIDS_FOR.get(action, 0.0)), 2.0),
+			"%s 一个完整步态循环跨 2 格" % action)
 	# 帧动画本身已按方向分好，绘制时不应再翻转（否则左右会反过来）
 	_check(fi.size() > 0 and fw.size() > 0, "待机与走路帧都能加载")
 

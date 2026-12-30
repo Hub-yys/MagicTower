@@ -102,6 +102,22 @@ inline const char *tile_codex_desc(int type) {
 			return "地上的大剑，捡起来进背包";
 		case mt::TILE_SHIELD:
 			return "地上的大盾，捡起来进背包";
+		case mt::TILE_DAGGER:
+			return "地上的淬毒短匕，捡起来进背包，可摆上书页";
+		case mt::TILE_SPEAR:
+			return "地上的骨刺长矛，捡起来进背包，可摆上书页";
+		case mt::TILE_ELIXIR:
+			return "地上的深海灵药，捡起来进背包，可摆上书页";
+		case mt::TILE_BOMB:
+			return "地上的深海炸弹，捡起来进背包，可摆上书页";
+		case mt::TILE_REVIVE:
+			return "地上的潮汐之心，捡起来进背包，可摆上书页";
+		case mt::TILE_SCROLL_TP:
+			return "地上的回城卷轴，捡起来进背包，可摆上书页";
+		case mt::TILE_ORB_ATK:
+			return "地上的攻击宝珠，捡起来进背包，可摆上书页";
+		case mt::TILE_ORB_DEF:
+			return "地上的防御宝珠，捡起来进背包，可摆上书页";
 		case mt::TILE_EXIT:
 			return "走出魔塔的出口";
 		case mt::TILE_CHEST:
@@ -826,6 +842,14 @@ bool MagicGame::is_walkable(const mt::Cell &cell) const {
 		case mt::TILE_GOLD:
 		case mt::TILE_SWORD:
 		case mt::TILE_SHIELD:
+		case mt::TILE_DAGGER:
+		case mt::TILE_SPEAR:
+		case mt::TILE_ELIXIR:
+		case mt::TILE_BOMB:
+		case mt::TILE_REVIVE:
+		case mt::TILE_SCROLL_TP:
+		case mt::TILE_ORB_ATK:
+		case mt::TILE_ORB_DEF:
 		case mt::TILE_EXIT:
 		// ★ 第九十七改：宝箱**可以踩上去**（踩上去就开）。
 		//
@@ -962,12 +986,23 @@ void MagicGame::roll_shop_offers() {
 		idx[j] = tmp;
 	}
 
+	// 池里可能有「同一件东西的别名/贵价版」（例如 攻击宝石 与 利刃打磨）；
+	// 同一批货架只保留一个实际 bag item_id，避免十个位置刷出重复商品。
+	bool item_shown[mt::ITEM_MAX] = {};
 	for (int i = 0; i < mt::SHOP_OFFER_COUNT; ++i) {
-		if (i < mt::SHOP_POOL_COUNT) {
-			m_shop_offers[i] = idx[i];
-		} else {
-			m_shop_offers[i] = -1;
+		m_shop_offers[i] = -1;
+	}
+	int out = 0;
+	for (int k = 0; k < mt::SHOP_POOL_COUNT && out < mt::SHOP_OFFER_COUNT; ++k) {
+		const int pool_idx = idx[k];
+		const int item_id = mt::shop_pool_item_id(pool_idx);
+		if (item_id != mt::ITEM_NONE) {
+			if (item_id < 0 || item_id >= mt::ITEM_MAX || item_shown[item_id]) {
+				continue;
+			}
+			item_shown[item_id] = true;
 		}
+		m_shop_offers[out++] = pool_idx;
 	}
 }
 
@@ -2097,6 +2132,14 @@ bool MagicGame::monster_can_enter(int x, int y) const {
 		case mt::TILE_GOLD:
 		case mt::TILE_SWORD:
 		case mt::TILE_SHIELD:
+		case mt::TILE_DAGGER:
+		case mt::TILE_SPEAR:
+		case mt::TILE_ELIXIR:
+		case mt::TILE_BOMB:
+		case mt::TILE_REVIVE:
+		case mt::TILE_SCROLL_TP:
+		case mt::TILE_ORB_ATK:
+		case mt::TILE_ORB_DEF:
 			return true;
 		default:
 			return false; // 墙/门/楼梯/出口/怪物/NPC/商店 都不走
@@ -4978,6 +5021,18 @@ bool MagicGame::apply_item_effect(int item_id, int grade, String &out_reason) {
 			m_atk += mt::SWORD_ATK;
 			push_log(zh("挥舞大剑，攻击 +") + num(mt::SWORD_ATK));
 			return true;
+		case mt::ITEM_DAGGER: {
+			const int gain = mt::grade_atk_bonus(mt::book_def(mt::BOOK_DAGGER).atk_bonus, g);
+			m_atk += gain;
+			push_log(zh("使用淬毒短匕，攻击 +") + num(gain));
+			return true;
+		}
+		case mt::ITEM_SPEAR: {
+			const int gain = mt::grade_atk_bonus(mt::book_def(mt::BOOK_SPEAR).atk_bonus, g);
+			m_atk += gain;
+			push_log(zh("使用骨刺长矛，攻击 +") + num(gain));
+			return true;
+		}
 		case mt::ITEM_SHIELD:
 			m_def += mt::SHIELD_DEF;
 			push_log(zh("举起大盾，防御 +") + num(mt::SHIELD_DEF));

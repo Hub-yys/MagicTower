@@ -567,6 +567,22 @@ inline int tile_to_book_id(int tile_type) {
 			return BOOK_SWORD;
 		case TILE_SHIELD:
 			return BOOK_SHIELD;
+		case TILE_DAGGER:
+			return BOOK_DAGGER;
+		case TILE_SPEAR:
+			return BOOK_SPEAR;
+		case TILE_ELIXIR:
+			return BOOK_ELIXIR;
+		case TILE_BOMB:
+			return BOOK_BOMB;
+		case TILE_REVIVE:
+			return BOOK_TIDE_HEART;
+		case TILE_SCROLL_TP:
+			return BOOK_SCROLL_TP;
+		case TILE_ORB_ATK:
+			return BOOK_GEM_ATK;
+		case TILE_ORB_DEF:
+			return BOOK_GEM_DEF;
 		default:
 			return BOOK_NONE;
 	}
@@ -592,6 +608,10 @@ inline int book_to_item_id(int book_id) {
 			return ITEM_SWORD;
 		case BOOK_SHIELD:
 			return ITEM_SHIELD;
+		case BOOK_DAGGER:
+			return ITEM_DAGGER;
+		case BOOK_SPEAR:
+			return ITEM_SPEAR;
 		case BOOK_BOMB:
 			return ITEM_BOMB;
 		case BOOK_TIDE_HEART:
@@ -622,6 +642,10 @@ inline int item_to_book_id(int item_id) {
 			return BOOK_SWORD;
 		case ITEM_SHIELD:
 			return BOOK_SHIELD;
+		case ITEM_DAGGER:
+			return BOOK_DAGGER;
+		case ITEM_SPEAR:
+			return BOOK_SPEAR;
 		case ITEM_BOMB:
 			return BOOK_BOMB;
 		case ITEM_REVIVE:

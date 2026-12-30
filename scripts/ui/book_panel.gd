@@ -103,6 +103,23 @@ const FALLBACK_COLORS := {
 	12: Color(0.78, 0.68, 0.42),  # 回城卷轴
 }
 
+## Qoder 六品级重画稿 → 本局道具贴图名。只有可升阶到对应品级且资源存在时才用；
+## 白级仍沿用原来的写实贴图，升阶后（绿/蓝/紫/金/红）必须换图，不能只靠描边。
+## 值对应 `assets/sprites/upgraded/<key>_g<grade-1>.png`（grade 1..6 ↔ g0..g5）。
+const UPGRADED_ART := {
+	"sword": "01_sword",
+	"dagger": "02_dagger",
+	"shield": "03_shield",
+	"amulet": "04_amulet",
+	"potion_red": "05_potion_red",
+	"potion_blue": "06_potion_blue",
+	"bomb": "07_bomb",
+	"revive": "08_revive",
+}
+
+## 左键按下后移动不超过这个逻辑像素数才算「点击查看详情」；超过就进入拖拽。
+const DRAG_CLICK_SLOP := 6.0
+
 ## 网格参考点的透明度（**鼠标进入书页区时**才显示）。
 ##
 ## ★ 第二十七改（用户：「书页上铺满的格子去掉」）：原来每一格都画底色 + 格线，
@@ -216,6 +233,11 @@ var _toast_tween: Tween = null
 var _craft_box: Panel = null
 var _craft_title: Label = null
 var _craft_body: Label = null
+## 左键道具详情：与右键合成/升阶共用同一张居中卡片，但换成「大图标 +
+## 名称/品级/类型 + 具体效果正文」。打开时 `_craft_kind == "detail"`。
+var _craft_detail_slot: Panel = null
+var _craft_detail_icon: TextureRect = null
+var _craft_detail_meta: Label = null
 var _craft_src := ""          ## "page" / "bag" / ""（空 = 没在显示）
 var _craft_index := -1        ## `_placements` / `_stash` 的下标（不是后端下标）
 ## 图标配方行（第二十九/三十改）：`Z = X + Y`，道具用图标表示。
@@ -245,6 +267,13 @@ var _craft_kind := ""
 ## `grab_n` 是「按下点在这件物件的块里归一化到 0~1 的位置」——
 ## 用它才能让「抓住剑柄拖，剑尖还在原来的相对位置」，而不是一抓就瞬移到左上角。
 var _drag: Dictionary = {}
+## 左键起手时的指针与是否真的拖开（用来区分单击查看详情 / 拖动摆放）。
+var _drag_press_pointer := Vector2.ZERO
+var _drag_moved := false
+## 升阶图标用 ImageTexture 直接建：自定义 `_draw()` 里与原始贴图走同一条
+## 绘制路径（部分 CompressedTexture2D 在深海主题的 GLES3 自定义绘制中会
+## 出现整块白占位，TextureRect 则正常 —— 统一成 RGBA ImageTexture 规避）。
+var _upgraded_tex_cache: Dictionary = {}
 var _drag_over := ""         ## "page" / "bag" / ""（松手会落在哪）
 var _drop_cell := Vector2i(-1, -1)   ## 松手后物件左上角会落在哪一格
 var _drag_ghost: Control = null
@@ -303,6 +332,7 @@ func open_with(info: Dictionary) -> void:
 
 func close() -> void:
 	_cancel_drag()
+	_hide_craft()
 	_hover = -1
 	_hover_cell = Vector2i(-1, -1)
 	_refresh_detail()
@@ -487,15 +517,14 @@ func _build() -> void:
 	#   或本类的 `_place_craft_center` 统一摆到视口中央）。这里仍然
 	#   建在 book_panel 下，但定位改由 `_place_craft_center()` 计算
 	#   **相对本面板的屏幕中心坐标**。
-	# 高度跟着字号放大（第一百八十一改）：140 → 180。
-	# 字号从 11 涨到 15 后，三行正文 + 图标行占的高度变多，
-	# 140 会把最后一行裁掉（实测截图里「材料够了——点右上角…」被切）。
-	var craft_h: float = 180.0 * _s
-	# 弹框尺寸（第一百八十一改）：从右栏内嵌挪到屏幕中央后，玩家反馈「显示得太小了」。
-	# 原来宽度用 `inner_w`（右栏内宽 ≈514），居中后显得像张小纸条。
-	# 现在按视口比例取宽（0.46 视口宽，夹在 [620, 1180]），高 240*s。
-	# 字号同步放大一档（19 / 16 / 13 → 见下面各标签）。
-	var craft_w: float = clampf(_viewport_w() * 0.46, 620.0, 1180.0)
+	# ---- 弹框比例重做（用户：太长太扁，内容显小） -------------------------
+	# 旧版 1104×180（6.1:1）是一条几乎铺满棋盘的细长横条：图标 44、正文 15、
+	# 按钮 80×44 缩在两头，中间大片空白。现在改为紧凑卡片比例约 2:1：
+	# 视口宽 32%（2400 → 768，夹在 640..820），高度 372；
+	# 标题 30、图标 78、正文 21、主按钮高 60 —— 每个内容都明显放大，
+	# 同时缩短横向长度，不再横跨整块棋盘。
+	var craft_h: float = 372.0 * _s
+	var craft_w: float = clampf(_viewport_w() * 0.32, 640.0 * _s, 820.0 * _s)
 	_craft_box = UiKit.make_panel(Vector2(craft_w, craft_h),
 		MtPalette.PANEL_2, MtPalette.BORDER, int(12.0 * _s))
 	_craft_box.size = Vector2(craft_w, craft_h)
@@ -508,41 +537,83 @@ func _build() -> void:
 	add_child(_craft_box)
 	_place_craft_center()
 
-	# 内部内容也要跟着放大（第一百八十一改）：字号、图标行高度、边距。
-	var craft_in_w: float = craft_w - 32.0 * _s
-	var craft_title_h: float = 30.0 * _s
-	_craft_title = UiKit.make_label("", UiKit.fs(20, _s), MtPalette.ACCENT)
-	_craft_title.position = Vector2(16.0 * _s, 12.0 * _s)
+	# 内部采用大留白：标题 → 大图标配方行 → 正文，按钮与配方行右侧对齐居中。
+	var craft_pad: float = 30.0 * _s
+	var craft_in_w: float = craft_w - craft_pad * 2.0
+	var craft_title_h: float = 46.0 * _s
+	_craft_title = UiKit.make_label("", UiKit.fs(30, _s), MtPalette.ACCENT)
+	_craft_title.position = Vector2(craft_pad, 22.0 * _s)
 	_craft_title.size = Vector2(craft_in_w, craft_title_h)
+	_craft_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_craft_box.add_child(_craft_title)
 
+	# ---- 左键道具详情（默认隐藏，复用同一张弹卡） ----------------------
+	_craft_detail_slot = Panel.new()
+	_craft_detail_slot.position = Vector2(craft_pad, 84.0 * _s)
+	_craft_detail_slot.size = Vector2(132.0 * _s, 132.0 * _s)
+	_craft_detail_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_craft_detail_slot.add_theme_stylebox_override("panel", UiKit.panel_style(
+		Color(0.030, 0.085, 0.110, 0.96), MtPalette.BORDER, 1, int(14.0 * _s)))
+	_craft_detail_slot.visible = false
+	_craft_box.add_child(_craft_detail_slot)
+	_craft_detail_icon = TextureRect.new()
+	_craft_detail_icon.position = Vector2(10.0 * _s, 10.0 * _s)
+	_craft_detail_icon.size = Vector2(112.0 * _s, 112.0 * _s)
+	_craft_detail_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_craft_detail_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_craft_detail_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_craft_detail_slot.add_child(_craft_detail_icon)
+	_craft_detail_meta = UiKit.make_label("", UiKit.fs(20, _s), MtPalette.TEXT)
+	_craft_detail_meta.position = Vector2(craft_pad + 158.0 * _s, 84.0 * _s)
+	_craft_detail_meta.size = Vector2(craft_in_w - 158.0 * _s, 132.0 * _s)
+	_craft_detail_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_craft_detail_meta.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_craft_detail_meta.visible = false
+	_craft_box.add_child(_craft_detail_meta)
+
 	# 图标配方行：`Z = X + Y`。自己 `_draw()`，内容由 `_craft_recipe` 驱动。
+	# 78px 大图标把「结果 / 等号 / 两件材料」画成可一眼读懂的等式。
 	var icons_c := RecipeView.new()
 	icons_c.host = self
 	icons_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icons_c.position = Vector2(16.0 * _s, 52.0 * _s)
-	icons_c.size = Vector2(craft_in_w, 64.0 * _s)
+	icons_c.position = Vector2(craft_pad, 84.0 * _s)
+	icons_c.size = Vector2(craft_in_w, 96.0 * _s)
 	_craft_icons = icons_c
 	_craft_box.add_child(icons_c)
 
-	# ★ 第五十二改：「合成」按钮。位置在图标行右侧，不挤占正文。
+	# 主操作按钮：不再用 Godot 默认的小灰钮，改为 60 高的大按钮，与配方行
+	# 垂直居中；禁用态同样保持清晰可读（显示「材料不足」）。
 	var act := Button.new()
 	act.text = "合成"
 	act.visible = false
-	act.position = Vector2(craft_in_w - 80.0 * _s, 56.0 * _s)
-	act.size = Vector2(80.0 * _s, 44.0 * _s)
-	act.add_theme_font_size_override("font_size", UiKit.fs(18, _s))
+	act.position = Vector2(craft_pad + craft_in_w - 150.0 * _s, 102.0 * _s)
+	act.size = Vector2(150.0 * _s, 60.0 * _s)
+	act.add_theme_font_size_override("font_size", UiKit.fs(22, _s))
+	act.add_theme_color_override("font_color", Color(0.93, 1.0, 0.985))
+	act.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	act.add_theme_color_override("font_pressed_color", Color(0.93, 1.0, 0.985))
+	act.add_theme_color_override("font_focus_color", Color(0.93, 1.0, 0.985))
+	act.add_theme_color_override("font_disabled_color", Color(0.56, 0.70, 0.74, 0.82))
+	var btn_r := int(12.0 * _s)
+	act.add_theme_stylebox_override("normal", UiKit.panel_style(
+		Color(0.095, 0.345, 0.380, 0.98), MtPalette.ACCENT, 1, btn_r))
+	act.add_theme_stylebox_override("hover", UiKit.panel_style(
+		Color(0.150, 0.495, 0.500, 1.0), Color(0.93, 1.0, 0.985, 0.95), 2, btn_r))
+	act.add_theme_stylebox_override("pressed", UiKit.panel_style(
+		Color(0.070, 0.270, 0.320, 1.0), MtPalette.ACCENT, 2, btn_r))
+	act.add_theme_stylebox_override("disabled", UiKit.panel_style(
+		Color(0.065, 0.145, 0.170, 0.92), Color(0.20, 0.34, 0.38, 0.9), 1, btn_r))
+	act.add_theme_stylebox_override("focus", UiKit.panel_style(
+		Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, btn_r))
 	act.pressed.connect(_on_craft_action)
 	_craft_action = act
 	_craft_box.add_child(act)
 
-	_craft_body = UiKit.make_label("", UiKit.fs(15, _s), MtPalette.TEXT)
-	# ui_kit 没有 autowrap 辅助，必须自己设：lines 里最长的句子（
-	# 「拖到武器或防具上，就能把它升到【XX】品级。」）会超过面板宽度，
-	# 不换行就会顶出浮层右边被裁掉 —— 而玩家最想看的正是那句。
+	_craft_body = UiKit.make_label("", UiKit.fs(21, _s), MtPalette.TEXT)
+	# 正文自动换行；字号 21 时三行也远在 372 高的卡片内，不再被裁切。
 	_craft_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_craft_body.position = Vector2(16.0 * _s, 124.0 * _s)
-	_craft_body.size = Vector2(craft_in_w, craft_h - 136.0 * _s)
+	_craft_body.position = Vector2(craft_pad, 204.0 * _s)
+	_craft_body.size = Vector2(craft_in_w, craft_h - 204.0 * _s - 26.0 * _s)
 	_craft_box.add_child(_craft_body)
 
 	# 拖拽时跟着鼠标走的影子块。放在本面板上、z_index 抬高，
@@ -907,6 +978,32 @@ func _jitter(seedv: int, ch: int) -> float:
 	return float(absi(x) % 2000) / 1000.0 - 1.0
 
 
+## 道具当前应显示哪张图：由后端给的 `sprite` + `grade` 决定。
+## 升阶道具（grade >= 2）优先用 Qoder 按品级重画的整套图标；白级或没有
+## 对应重画稿的道具（如长矛）仍回落到原贴图，缺图兜底逻辑不变。
+func _item_texture(d: Dictionary) -> Texture2D:
+	var g := int(d.get("grade", 0))
+	var sprite := String(d.get("sprite", ""))
+	if g >= 2 and UPGRADED_ART.has(sprite):
+		var key: String = UPGRADED_ART[sprite]
+		var path := "res://assets/sprites/upgraded/%s_g%d.png" % [
+			key, clampi(g - 1, 0, 5)]
+		if ResourceLoader.exists(path):
+			if _upgraded_tex_cache.has(path):
+				return _upgraded_tex_cache[path]
+			var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+			if img != null and not img.is_empty():
+				var upgraded := ImageTexture.create_from_image(img)
+				if upgraded != null:
+					_upgraded_tex_cache[path] = upgraded
+					return upgraded
+			var fallback := load(path) as Texture2D
+			if fallback != null:
+				_upgraded_tex_cache[path] = fallback
+				return fallback
+	return SpriteLib.tex(sprite)
+
+
 func _make_bag_icon(idx: int, sz: float, icon_idx: int = -1) -> Control:
 	var it: Dictionary = _stash[idx]
 	var pid := int(it.get("id", 0))
@@ -930,7 +1027,7 @@ func _make_bag_icon(idx: int, sz: float, icon_idx: int = -1) -> Control:
 	# 去掉了填充，贴图可以铺得更大一点（原来内缩 3px 是为了让底色露出来）
 	icon.position = Vector2(1.0 * _s, 1.0 * _s)
 	icon.size = Vector2(sz - 2.0 * _s, sz - 2.0 * _s)
-	icon.texture = SpriteLib.tex(String(it.get("sprite", "")))
+	icon.texture = _item_texture(it)
 	card.add_child(icon)
 
 	# ★ 第一百八十一改：**去掉道具袋图标的品级描边**（用户：「这个框去掉」）。
@@ -1153,7 +1250,7 @@ func draw_page(view: Control) -> void:
 		#
 		# 现在的规则：**贴图是主角，纯色退成衬托**。缺图（`SpriteLib.tex()` 返回
 		# null，比如 dagger/spear 还没有美术）才让纯色块当主角并补名字兜底。
-		var tex: Texture2D = SpriteLib.tex(String(p.get("sprite", "")))
+		var tex: Texture2D = _item_texture(p)
 		# 衬托底色：纸面上的一格「凹槽」，只为了圈出「这件东西占哪几格」。
 		var well := StyleBoxFlat.new()
 		well.bg_color = Color(PAGE_INK.r, PAGE_INK.g, PAGE_INK.b,
@@ -1602,21 +1699,34 @@ func draw_bag(view: Control) -> void:
 	var r := Rect2(Vector2.ZERO, view.size)
 	# 袋身
 	view.draw_rect(r, Color(0.055, 0.145, 0.180, 0.95), true)
-	var border: Color = (MtPalette.ACCENT if _drag_over == "bag"
-		else Color(0.18, 0.35, 0.40, 0.95))
-	view.draw_rect(r, border, false, 2.0 * _s)
+	# 拖拽中不画袋子外框：以前鼠标在袋内（拿起道具时必然如此）会把整圈
+	# 边框点亮成 ACCENT，用户看到的就是「一拖拽，道具袋的框又冒出来了」。
+	# 抓起后只需保留拖拽影子自己的描边 + 落点预览，袋子仍用底色标出区域。
+	if _drag.is_empty():
+		view.draw_rect(r, Color(0.18, 0.35, 0.40, 0.95), false, 2.0 * _s)
 	# 袋口：一道浅色横线，让这块看起来是「一个袋子」而不是又一个面板
 	view.draw_line(Vector2(8.0 * _s, 9.0 * _s),
 		Vector2(r.size.x - 8.0 * _s, 9.0 * _s),
 		Color(0.28, 0.52, 0.56, 0.9), 1.5 * _s)
 	if _stash.is_empty():
 		var font: Font = view.get_theme_default_font()
-		var fsz := UiKit.fs(11, _s)
-		var t := "袋子是空的"
-		var tw: float = font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
-		view.draw_string(font,
-			Vector2((r.size.x - tw) * 0.5, r.size.y * 0.5 + float(fsz) * 0.36),
-			t, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color(0.55, 0.72, 0.76, 0.8))
+		# 空袋子别只留一个 11px 的「袋子是空的」——利用这块常驻空间给出
+		# 下一步该做什么，让早期的大空栏也有信息价值。
+		var fsz := UiKit.fs(17, _s)
+		var fsmall := UiKit.fs(13, _s)
+		var lines: Array = [
+			["袋子是空的", fsz, Color(0.68, 0.88, 0.90, 0.92)],
+			["拾取或购买道具后，会先进入这里", fsmall, Color(0.56, 0.74, 0.78, 0.86)],
+			["拖到上方书页即可生效 · 按 B 整理", fsmall, Color(0.56, 0.74, 0.78, 0.86)],
+		]
+		var yy: float = r.size.y * 0.42
+		for ln in lines:
+			var txt: String = String(ln[0])
+			var sz: int = int(ln[1])
+			var tw: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+			view.draw_string(font, Vector2((r.size.x - tw) * 0.5, yy + float(sz) * 0.36),
+				txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, ln[2])
+			yy += float(sz) * 1.75
 
 
 ## 拖拽影子里那层「按书页真实形状逐格画」的展示层，由 GhostShapeView 回调。
@@ -2177,6 +2287,7 @@ func _begin_drag(kind: String, index: int, grab_n: Vector2, icon_idx: int = -1) 
 			"h": maxi(1, int(it.get("h", 1))),
 			"name": String(it.get("name", "?")),
 			"sprite": String(it.get("sprite", "")),
+			"grade": int(it.get("grade", 0)),
 			# ★ 第六十一轮：拖拽中这三个字段决定“松手是摆放还是升阶”。
 			#   `bag_index` 是后端背包下标（不是 stash 下标），升阶接口要的就是它。
 			"bag_index": int(it.get("bag_index", -1)),
@@ -2204,6 +2315,7 @@ func _begin_drag(kind: String, index: int, grab_n: Vector2, icon_idx: int = -1) 
 			"h": maxi(1, int(p.get("h", 1))),
 			"name": String(p.get("name", "?")),
 			"sprite": String(p.get("sprite", "")),
+			"grade": int(p.get("grade", 0)),
 			"is_weapon": bool(p.get("is_weapon", false)),
 		}
 	elif kind == "pagebody":
@@ -2225,6 +2337,8 @@ func _begin_drag(kind: String, index: int, grab_n: Vector2, icon_idx: int = -1) 
 	if src.is_empty():
 		return
 	src["grab_n"] = Vector2(clampf(grab_n.x, 0.0, 0.999), clampf(grab_n.y, 0.0, 0.999))
+	_drag_press_pointer = _pointer
+	_drag_moved = false
 	_drag = src
 	_show_ghost(src)
 	_update_drag()
@@ -2284,7 +2398,7 @@ func _show_ghost(d: Dictionary) -> void:
 		return
 	_apply_ghost_look(d, MtPalette.ACCENT, 0.88)
 	if _ghost_icon != null:
-		_ghost_icon.texture = SpriteLib.tex(String(d.get("sprite", "")))
+		_ghost_icon.texture = _item_texture(d)
 	_drag_ghost.visible = true
 
 
@@ -2502,6 +2616,8 @@ func _cancel_drag() -> void:
 	#   否则那行字会一直停在「这几格没有书页 —— …」。
 	call_deferred("_refresh_detail_after_drag")
 	_drag = {}
+	_drag_moved = false
+	_drag_press_pointer = Vector2.ZERO
 	_drag_over = ""
 	_drop_cell = Vector2i(-1, -1)
 	_drop_bag = -1
@@ -2519,6 +2635,16 @@ func _cancel_drag() -> void:
 ## 起手的那个图标上了，`gui_input` 收不到 release，拖拽会永远粘在手上。
 ## 这里只在「正在拖」的时候拦截，平时不碰任何事件。
 func _input(event: InputEvent) -> void:
+	# 合成/升阶浮层打开时，Esc 只关浮层；其它按键先被它吃掉，不驱动棋盘。
+	# 必须放在 `_drag` 判断之前：此时没有拖拽，浮层仍可能是开着的。
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if _craft_box != null and _craft_box.visible:
+			if key.pressed and not key.echo:
+				if key.keycode == KEY_ESCAPE:
+					_hide_craft()
+				get_viewport().set_input_as_handled()
+			return
 	if _drag.is_empty():
 		return
 	if event is InputEventMouseMotion:
@@ -2526,6 +2652,12 @@ func _input(event: InputEvent) -> void:
 		# `make_input_local()` 就是干这个的（它把 canvas transform 一起折算掉了），
 		# 不要手写 `global_position` 相减 —— 那样在带 stretch 的视口下会差一截。
 		_pointer = make_input_local(event).position
+		if not _drag_moved:
+			# 还没超过点击容差：只更新指针，不把一次手抖当成拖拽。
+			if _pointer.distance_to(_drag_press_pointer) < DRAG_CLICK_SLOP * _s:
+				get_viewport().set_input_as_handled()
+				return
+			_drag_moved = true
 		_update_drag()
 		get_viewport().set_input_as_handled()
 		return
@@ -2536,6 +2668,18 @@ func _input(event: InputEvent) -> void:
 			var rel := make_input_local(mb) as InputEventMouseButton
 			if rel != null:
 				_pointer = rel.position
+			if not _drag_moved:
+				# 左键单击（未拖离起手点）= 道具详情：名称 / 品级 / 类型 / 具体效果。
+				# 右键才是合成/升阶配方；按住并移动超过容差仍是原拖拽。
+				var kind := String(_drag.get("kind", ""))
+				var index := int(_drag.get("index", -1))
+				_cancel_drag()
+				if kind == "stash" and index >= 0:
+					_show_item_detail("bag", index)
+				elif kind == "page" and index >= 0:
+					_show_item_detail("page", index)
+				get_viewport().set_input_as_handled()
+				return
 			_finish_drag()
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
@@ -2565,9 +2709,173 @@ func _craft_target_alive() -> bool:
 func _hide_craft() -> void:
 	_craft_src = ""
 	_craft_index = -1
+	_craft_kind = ""
 	if _craft_box != null:
 		_craft_box.visible = false
 	_craft_recipe = {}
+	if _craft_detail_slot != null:
+		_craft_detail_slot.visible = false
+	if _craft_detail_meta != null:
+		_craft_detail_meta.visible = false
+	if _craft_icons != null:
+		_craft_icons.visible = true
+
+
+## 左键单击道具：显示这件东西**本身**的名称、品级、类型、位置与具体效果。
+## 与右键的 `_show_craft()`（合成 / 升阶配方）分开，共用同一张居中浮层。
+func _show_item_detail(src: String, index: int) -> void:
+	if _craft_box == null:
+		return
+	var d: Dictionary = {}
+	if src == "page":
+		if index < 0 or index >= _placements.size():
+			return
+		d = _placements[index]
+	elif src == "bag":
+		if index < 0 or index >= _stash.size():
+			return
+		d = _stash[index]
+	else:
+		return
+	# 同一件再左键一次：收起。
+	if _craft_kind == "detail" and _craft_src == src and _craft_index == index:
+		_hide_craft()
+		return
+
+	_craft_src = src
+	_craft_index = index
+	_craft_kind = "detail"
+	_craft_recipe = {}
+	_craft_need_item_id = -1
+
+	var w: float = clampf(_viewport_w() * 0.32, 640.0 * _s, 820.0 * _s)
+	var h: float = 428.0 * _s
+	var pad: float = 30.0 * _s
+	var in_w: float = w - pad * 2.0
+	_craft_box.size = Vector2(w, h)
+	if _craft_icons != null:
+		_craft_icons.visible = false
+	if _craft_action != null:
+		_craft_action.visible = false
+
+	var g := int(d.get("grade", 0))
+	var gn := String(d.get("grade_name", ""))
+	var gcol: Color = _grade_col(d)
+	if gcol.a <= 0.0:
+		gcol = MtPalette.TEXT if g == 1 else MtPalette.ACCENT
+
+	if _craft_title != null:
+		var title := String(d.get("name", "?"))
+		if g >= 1 and not gn.is_empty():
+			title += "  ·  %s品" % gn
+		_craft_title.text = title
+		_craft_title.position = Vector2(pad, 22.0 * _s)
+		_craft_title.size = Vector2(in_w, 46.0 * _s)
+		_craft_title.add_theme_color_override("font_color", gcol)
+
+	if _craft_detail_slot != null:
+		_craft_detail_slot.position = Vector2(pad, 84.0 * _s)
+		_craft_detail_slot.size = Vector2(132.0 * _s, 132.0 * _s)
+		_craft_detail_slot.add_theme_stylebox_override("panel", UiKit.panel_style(
+			Color(0.030, 0.085, 0.110, 0.96),
+			gcol if g > 1 else MtPalette.BORDER, 2 if g > 1 else 1, int(14.0 * _s)))
+		_craft_detail_slot.visible = true
+	if _craft_detail_icon != null:
+		_craft_detail_icon.texture = _item_texture(d)
+
+	if _craft_detail_meta != null:
+		var meta_lines: Array[String] = []
+		var kind_name := _item_kind_label(d)
+		var size_text := ""
+		if not bool(d.get("is_material", false)):
+			size_text = "　·　占用 %d×%d" % [int(d.get("w", 1)), int(d.get("h", 1))]
+		meta_lines.append("类型：%s%s" % [kind_name, size_text])
+		if g >= 1 and not gn.is_empty():
+			meta_lines.append("品级：%s品" % gn)
+		elif bool(d.get("is_material", false)):
+			meta_lines.append("品级：无（升阶材料不参与品级）")
+		else:
+			meta_lines.append("品级：无（普通道具）")
+		meta_lines.append(_item_location_text(d, src))
+		_craft_detail_meta.text = "\n".join(meta_lines)
+		_craft_detail_meta.position = Vector2(pad + 158.0 * _s, 84.0 * _s)
+		_craft_detail_meta.size = Vector2(in_w - 158.0 * _s, 132.0 * _s)
+		_craft_detail_meta.add_theme_font_size_override("font_size", UiKit.fs(20, _s))
+		_craft_detail_meta.add_theme_color_override("font_color", MtPalette.TEXT)
+		_craft_detail_meta.visible = true
+
+	if _craft_body != null:
+		_craft_body.add_theme_font_size_override("font_size", UiKit.fs(20, _s))
+		_craft_body.position = Vector2(pad, 236.0 * _s)
+		_craft_body.size = Vector2(in_w, h - 236.0 * _s - 24.0 * _s)
+		_craft_body.add_theme_color_override("font_color", MtPalette.TEXT)
+		_craft_body.text = _item_detail_text(d, src)
+
+	_place_craft_center()
+	_craft_box.visible = true
+
+
+func _item_kind_label(d: Dictionary) -> String:
+	if bool(d.get("is_material", false)):
+		return "升阶材料"
+	if bool(d.get("is_potion", false)):
+		return "药水"
+	if bool(d.get("is_weapon", false)):
+		return "武器"
+	if bool(d.get("can_upgrade", false)):
+		return "防具 / 装备"
+	return "道具"
+
+
+func _item_location_text(d: Dictionary, src: String) -> String:
+	if src == "page":
+		var dur := int(d.get("durability", 0))
+		if dur > 0 and int(d.get("durability_left", dur)) <= 0:
+			return "位置：已摆上书页 · 耐久已耗尽"
+		return "位置：已摆上书页 · 效果生效中"
+	if bool(d.get("is_material", false)):
+		return "位置：背包中 · 拖到装备上使用"
+	if bool(d.get("can_place", false)):
+		return "位置：背包中 · 可摆上书页"
+	return "位置：背包中"
+
+
+## 详情正文：规则说明取自后端的 desc；数值直接读后端算好的 atk_bonus /
+## def_bonus / cooldown / durability 等字段，表现层不另算一遍战斗公式。
+func _item_detail_text(d: Dictionary, src: String) -> String:
+	var lines: Array[String] = []
+	var desc := String(d.get("desc", "")).strip_edges()
+	if not desc.is_empty():
+		lines.append("效果：" + desc)
+	var facts: Array[String] = []
+	var atk := int(d.get("atk_bonus", 0))
+	var dfn := int(d.get("def_bonus", 0))
+	var cd := int(d.get("cooldown", 0))
+	var is_potion := bool(d.get("is_potion", false))
+	if is_potion and cd > 0:
+		facts.append("自动触发：每 %d 回合" % cd)
+	elif atk > 0 and cd > 0:
+		facts.append("触发间隔：每 %d 回合" % cd)
+	if atk > 0:
+		if cd > 0:
+			facts.append("当前品级实际追加伤害：+%d" % atk)
+		else:
+			facts.append("当前常驻攻击加成：+%d" % atk)
+	if dfn > 0:
+		facts.append("当前常驻防御加成：+%d" % dfn)
+	if bool(d.get("pierce", false)):
+		facts.append("特效：无视怪物防御")
+	var ls := int(d.get("lifesteal_pct", 0))
+	if ls > 0:
+		facts.append("特效：吸血 %d%%" % ls)
+	var dur := int(d.get("durability", 0))
+	if dur > 0:
+		facts.append("耐久：%d/%d" % [int(d.get("durability_left", dur)), dur])
+	if not facts.is_empty():
+		lines.append("当前数值：" + "　·　".join(facts))
+	if src == "bag" and (not is_potion) and (atk > 0 or dfn > 0):
+		lines.append("提示：摆上书页后生效。")
+	return "\n".join(lines)
 
 
 ## 显示「这件东西怎么升阶 / 怎么合成」。
@@ -2585,7 +2893,9 @@ func _show_craft(src: String, index: int) -> void:
 	if _craft_box == null:
 		return
 	# 同一件再按一次：收起。
-	if _craft_src == src and _craft_index == index:
+	# 注意：左键的「道具详情」不是合成浮层；在详情上右键同一件时应切到
+	# 合成/升阶信息，而不是把面板收掉。
+	if _craft_src == src and _craft_index == index and _craft_kind != "detail":
 		_hide_craft()
 		return
 
@@ -2627,6 +2937,25 @@ func _show_craft(src: String, index: int) -> void:
 		_hide_craft()
 		return
 
+	# 从「左键详情」切回「右键合成/升阶」：恢复配方行的尺寸、字号和控件。
+	var recipe_w: float = clampf(_viewport_w() * 0.32, 640.0 * _s, 820.0 * _s)
+	var recipe_h: float = 372.0 * _s
+	_craft_box.size = Vector2(recipe_w, recipe_h)
+	if _craft_detail_slot != null:
+		_craft_detail_slot.visible = false
+	if _craft_detail_meta != null:
+		_craft_detail_meta.visible = false
+	if _craft_icons != null:
+		_craft_icons.visible = true
+	if _craft_title != null:
+		_craft_title.position = Vector2(30.0 * _s, 22.0 * _s)
+		_craft_title.size = Vector2(recipe_w - 60.0 * _s, 46.0 * _s)
+	if _craft_body != null:
+		_craft_body.add_theme_font_size_override("font_size", UiKit.fs(21, _s))
+		_craft_body.position = Vector2(30.0 * _s, 204.0 * _s)
+		_craft_body.size = Vector2(recipe_w - 60.0 * _s,
+			recipe_h - 204.0 * _s - 26.0 * _s)
+
 	# ---- 排版：title 一行 + lines 若干行 ----
 	_craft_src = src
 	_craft_index = index
@@ -2663,14 +2992,14 @@ func _show_craft(src: String, index: int) -> void:
 			_craft_action.text = "升阶" if rsym == "=" else "材料不足"
 		else:
 			_craft_action.visible = false
-		# 按钮靠右，宽度随文字变长要重算，否则「材料不足」会被截断。
-		# 字号/最小宽度跟弹框放大后的尺寸对齐（第一百八十一改：18 / 80 / 44）。
+		# 按钮靠右，宽度随文字变长重算，否则「材料不足」会被截断。
+		# 字号/最小尺寸与重做后的紧凑大卡片对齐：22 / 150×60。
 		var fnt: Font = _craft_action.get_theme_default_font()
 		if fnt != null:
 			var tw: float = fnt.get_string_size(_craft_action.text, HORIZONTAL_ALIGNMENT_LEFT,
-				-1, UiKit.fs(18, _s)).x
-			_craft_action.size.x = maxf(80.0 * _s, tw + 28.0 * _s)
-			_craft_action.position.x = craft_in_w_of_box() - _craft_action.size.x - 16.0 * _s
+				-1, UiKit.fs(22, _s)).x
+			_craft_action.size.x = maxf(150.0 * _s, tw + 44.0 * _s)
+			_craft_action.position.x = craft_in_w_of_box() - _craft_action.size.x + 30.0 * _s
 	if _craft_icons != null:
 		_craft_icons.set("recipe", _craft_recipe)
 		_craft_icons.queue_redraw()
@@ -2841,7 +3170,7 @@ func _viewport_w() -> float:
 func craft_in_w_of_box() -> float:
 	if _craft_box == null:
 		return 0.0
-	return _craft_box.size.x - 16.0 * _s
+	return _craft_box.size.x - 60.0 * _s
 
 
 ## 把合成/升阶浮层摆到**屏幕正中央**（第一百七十八改）。
@@ -2905,9 +3234,10 @@ class RecipeView:
 	var host: Control = null
 	var recipe: Dictionary = {}
 
-	const ICON := 44.0
-	const GAP := 9.0
-	const OPS := 20.0
+	# 重做后的配方行：78px 大图标 + 清楚的运算符，放在 96px 高的行里。
+	const ICON := 78.0
+	const GAP := 14.0
+	const OPS := 26.0
 
 	func _draw() -> void:
 		if recipe.is_empty():
@@ -2926,7 +3256,7 @@ class RecipeView:
 		#   用户两次强调：「左边是合成后的道具，右边是合成所需的道具」。
 		#   之前按 `X + Y = Z` 画（数学式读法），左右反了。
 		var y: float = (size.y - ic) * 0.5
-		var x: float = 2.0 * sc
+		var x: float = 0.0
 		# ① 结果
 		_draw_icon(out, x, y, ic, sc, f)
 		x += ic + gap * 0.6
@@ -2944,7 +3274,7 @@ class RecipeView:
 			x += ic + gap
 
 	func _draw_op(f: Font, x: float, y: float, ic: float, ops: float, txt: String, sc: float) -> void:
-		var fsz: int = int(15.0 * sc)
+		var fsz: int = int(24.0 * sc)
 		var w: float = f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 		draw_string(f, Vector2(x + (ops - w) * 0.5, y + ic * 0.5 + float(fsz) * 0.36),
 			txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color(0.62, 0.86, 0.90, 0.95))
@@ -2952,7 +3282,8 @@ class RecipeView:
 	func _draw_icon(it: Dictionary, x: float, y: float, ic: float, sc: float, f: Font) -> void:
 		var r := Rect2(x, y, ic, ic)
 		var sprite := String(it.get("sprite", ""))
-		var tex: Texture2D = SpriteLib.tex(sprite)
+		var tex: Texture2D = (host.call("_item_texture", it) as Texture2D) \
+			if host != null else SpriteLib.tex(sprite)
 		# 底：半透明深色格子，让图标在任何页色上都立得住
 		draw_rect(r, Color(0.03, 0.09, 0.12, 0.85), true)
 		if tex != null:

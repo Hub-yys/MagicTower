@@ -28,13 +28,25 @@ extends Node
 const DIR := "res://assets/audio/"
 
 ## BGM 表：key -> 文件名（不含 .wav）。`loop = true` 的会在播放前设成
-## LOOP_FORWARD + 整段循环。四首曲子的时长/调性见 tools/art/make_audio.py。
+## LOOP_FORWARD + 整段循环。前四首见 tools/art/make_audio.py，扩展八首见
+## tools/art/make_music.py：标题 / 商店 / 普通战斗 / 六章探索 / Boss / 胜负。
 const BGM := {
-	"tower": {"file": "bgm_tower", "loop": true},       # F1~F9，58.18s，D 小调
-	"boss": {"file": "bgm_boss", "loop": true},         # F10 塔主，20.87s，三全音
+	"title": {"file": "bgm_title", "loop": true},       # 标题/主菜单，32s，D 小调
+	"tower": {"file": "bgm_tower", "loop": true},       # 第一章 潮汐浅层，58.18s，D 小调
+	"coral": {"file": "bgm_coral", "loop": true},       # 第二章 珊瑚回廊，36s，D 大调
+	"wreck": {"file": "bgm_wreck", "loop": true},       # 第三章 沉船墓场，32s，A 小调
+	"rift": {"file": "bgm_rift", "loop": true},         # 第四章 深渊裂谷，30s，暗色脉冲
+	"whale": {"file": "bgm_whale", "loop": true},       # 第五章 鲸骨王庭，40s，极慢空灵
+	"throne": {"file": "bgm_throne", "loop": true},     # 第六章 海皇王座，32s，庄重行进
+	"battle": {"file": "bgm_battle", "loop": true},     # 普通战斗，15s，128 BPM
+	"shop": {"file": "bgm_shop", "loop": true},         # 商店，22.857s，G 大调
+	"boss": {"file": "bgm_boss", "loop": true},         # Boss 战，20.87s，三全音
 	"victory": {"file": "bgm_victory", "loop": false},  # 通关，14s，D 大调
 	"gameover": {"file": "bgm_gameover", "loop": false},# 失败，16s，下行
 }
+
+## 六章探索主题；index = chapter - 1。
+const CHAPTER_BGM := ["tower", "coral", "wreck", "rift", "whale", "throne"]
 
 ## 音效表：key = 文件名。全部 0.11~0.80s 的短音，可以叠放。
 const SFX := [
@@ -164,14 +176,32 @@ func stop_bgm(fade: float = 0.4) -> void:
 	_fade_tween.tween_callback(_bgm_player.stop)
 
 
-## 按「这一关有没有 BOSS」决定该放哪首。
-##
-## ★ 第六十六轮：以前写死 `floor_no >= 10`（10 关时代塔主在第 10 层）。
-##   58 关里 BOSS 分散在各章（1-5 / 2-3、2-6、2-10 / …），按层号判断
-##   会变成「第 10 关之后全是 BOSS 曲」。现在由调用方把
-##   `get_level_info().has_boss` 传进来 —— 判据是关卡数据，不是层号。
+func explore_bgm_for_chapter(chapter: int) -> String:
+	return String(CHAPTER_BGM[clampi(chapter - 1, 0, CHAPTER_BGM.size() - 1)])
+
+
+## 按章选探索主题。章节边界由 C++ 的 get_level_info()["chapter"] 给出；
+## 这个纯函数映射仅供没有 API 的旧调用/回归使用，边界与 level_data 一致。
+func chapter_for_floor(floor_no: int) -> int:
+	if floor_no <= 5:
+		return 1
+	if floor_no <= 15:
+		return 2
+	if floor_no <= 27:
+		return 3
+	if floor_no <= 42:
+		return 4
+	if floor_no <= 52:
+		return 5
+	return 6
+
+
+## 兼容旧接口：has_boss 只代表「进入 Boss 战」时使用；探索阶段主流程会
+## 直接调用 explore_bgm_for_chapter，Boss 所在楼层平时也播放本章主题。
 func bgm_for_floor(floor_no: int, has_boss: bool = false) -> String:
-	return "boss" if has_boss else "tower"
+	if has_boss:
+		return "boss"
+	return explore_bgm_for_chapter(chapter_for_floor(floor_no))
 
 
 # ================================================================ SFX

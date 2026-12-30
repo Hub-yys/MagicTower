@@ -78,6 +78,10 @@ var _built_for := Vector2.ZERO   ## 上次 _build() 用的尺寸，尺寸变了�
 ## 存的是那只怪的格子，退出查看模式时用它判断「是不是同一只」。
 var _view_lock := false
 var _view_cell := Vector2i(-1, -1)
+## 查看目标的怪物类型 id。格子本身不是身份：怪物回合里 A 走出格子、B 紧接着
+## 走进同一个格子时格子仍然「有怪」。main 会用 move 事件跟随 A 的新格子；
+## 这里的 id 作为额外防线，防止同格换成不同种类怪物时继续显示错目标。
+var _view_id := -1
 
 
 func _ready() -> void:
@@ -323,6 +327,7 @@ func show_monster(mon: Dictionary) -> void:
 func show_monster_view(mon: Dictionary, cell: Vector2i) -> void:
 	_view_lock = true
 	_view_cell = cell
+	_view_id = int(mon.get("id", -1))
 	if _title != null:
 		_title.text = "查看怪物"
 		_title.add_theme_color_override("font_color", MtPalette.ACCENT)
@@ -337,6 +342,7 @@ func clear_view() -> void:
 		return
 	_view_lock = false
 	_view_cell = Vector2i(-1, -1)
+	_view_id = -1
 	if _title != null:
 		_title.text = "怪物信息"
 		_title.add_theme_color_override("font_color", MtPalette.DIM)
@@ -350,6 +356,19 @@ func is_viewing() -> bool:
 ## main.gd 的 `_refresh_monster_panel()` 用它判断「面板上这只怪还在不在」。
 func view_cell() -> Vector2i:
 	return _view_cell
+
+
+## 怪物移动事件给出的新落点：查看锁定从旧格跟到新格（目标不换）。
+func follow_view_cell(cell: Vector2i) -> void:
+	if _view_lock:
+		_view_cell = cell
+
+
+## 当前格上的怪是否仍属于正在查看的目标（按类型 id 校验；HP 可变，渲染时更新）。
+func view_matches(mon: Dictionary) -> bool:
+	if not _view_lock or mon.is_empty():
+		return false
+	return int(mon.get("id", -2)) == _view_id
 
 
 func _render(mon: Dictionary) -> void:
@@ -383,11 +402,13 @@ func _render(mon: Dictionary) -> void:
 			_verdict_label.text = "可以无伤击杀"
 			_verdict_label.add_theme_color_override("font_color", MtPalette.SAFE)
 		else:
-			_verdict_label.text = "可以击败\n将损失 %d 点生命" % dmg
+			# 用户明确不要“预期损血”这类数字：实时战斗有命中/闪避随机，
+			# 写死一个“将损失”既可能与实战不一致，也不是决策必需信息。
+			_verdict_label.text = "可以击败"
 			_verdict_label.add_theme_color_override("font_color", MtPalette.ATK_COLOR)
 	else:
 		if dmg > 0:
-			_verdict_label.text = "打不过\n硬拼会损失 %d 点生命" % dmg
+			_verdict_label.text = "打不过"
 		else:
 			_verdict_label.text = "打不过\n攻击不足以破防"
 		_verdict_label.add_theme_color_override("font_color", MtPalette.DANGER)

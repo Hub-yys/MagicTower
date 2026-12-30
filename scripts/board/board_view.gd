@@ -27,10 +27,9 @@ const GRID_LINE_ALPHA := 0.045
 
 # ---------------------------------------------------------------- 精灵内容对齐
 # 抽出来的帧是 256×256 画布，但角色内容只占其中一块（下方 71%）。
-# 实测（assets/sprites/anim 全帧并集，见 tools/art/build_pet_sprites.py 出图后逐帧量）：
-#   idle / walk_down / walk_up / walk_left / walk_right 四段共 129 帧取并集
+# 实测（旧 anim 全帧并集；Qoder v4 重画稿逐帧量过，四向也全部落在同一范围内）：
 #   TOP = 67  BOTTOM = 249  →  src_h = 182
-# （单帧各自不同，必须取并集否则会切到头）
+# （单帧各自不同，必须取并集否则会切到头；v4 的头发/抬脚没有越界）
 # 水平中心 ≈128（正好是画布中心），垂直中心 = (67+249)/2 = 158。
 #
 # ⚠️ 第五十七轮回退：v8 那一版把画布重导出到 384 并把显示尺寸拉到 1.8 格
@@ -78,41 +77,33 @@ var _squash: float = 1.0                    ## 纵向挤压系数：<1 压扁，
 var _tail_phase: float = 0.0                ## 尾巴摆动相位（走路时累加）
 var _bob_t: float = 0.0                     ## 待机呼吸/浮动的累计时间
 var _anim_t: float = 0.0                    ## 动画计时器（帧序列播放）
-## 步幅相位（0..1 一个完整跑步循环 = 两步）。**由实际位移驱动**，不是计时器。
-##
-## 这是「走路像滑冰 / 感觉沉重」的根因：旧版用墙钟 `_anim_t` 播 30 帧 @15fps
-## = 2.0 秒一个循环，而一格只走 0.14~0.25 秒 —— 也就是说**走完一格，
-## 腿才动了 2~3 帧**，脚几乎不动，位移却已经发生，视觉上就是贴图在滑。
-##
-## 改成按位移推进之后：走一格 = 半个循环（一条腿迈出到另一条腿落地），
-## 脚踩的节奏与移动距离严格挂钩，无论连走多快多慢都不会打滑。
+## 步幅相位（0..1 一个完整步态循环 = 左右脚各迈一次）。**由实际位移驱动**，
+## 不是计时器：走一格 = 半个循环（一条腿迈出到另一条腿落地），脚踩的节奏
+## 与移动距离严格挂钩，无论连走多快多慢都不会打滑。
 var _walk_phase: float = 0.0
 var _walk_prev_px: Vector2 = Vector2.ZERO   ## 上一帧的绘制坐标，用来算这帧走了多远
 ## 一个完整跑步循环要走过多少格。
-## 跑动素材的 30 帧**不是**一个循环 —— 自相关实测（p 从 2 扫到 15）：
-##   p=12 的帧差均值 22.99 / 相邻帧均值 29.96 = 0.767，是全局最低；
-##   首尾帧差 9.17（也很小，说明 30 帧整体也闭合）。
-## 也就是说这条素材是「12 帧的循环播了 2.5 遍」。
-## 真正的一个步循环 = **12 帧**，对应左右腿各迈一次 = 两格。
+## v4 每向正好 8 帧一个闭合循环，对应左右腿各迈一次 = 两格。
 const WALK_CYCLE_GRIDS := 2.0
 
 ## 每个走路动作「一个循环」实际占多少帧（来自上面那组自相关测量）。
-## 上下走是全库唯一没有背面走路循环的素材拼出来的 6/7 帧，本身就是一个循环。
+## v4：Qoder 用旧帧角色重画的四向步态，每向都是干净闭合的 8 帧循环。
 const WALK_CYCLE_FRAMES := {
-	"walk_right": 12,
-	"walk_left": 12,
-	"walk_up": 6,
-	"walk_down": 7,
+	"walk_right": 8,
+	"walk_left": 8,
+	"walk_up": 8,
+	"walk_down": 8,
 }
 
 ## 每个走路动作「一个循环」跨几格。
-## 侧向跑：12 帧 / 2 格 → 一格 6 帧，0.22s 走一格 = **27fps**，是自然的步频。
-## 上下走：6~7 帧 / 1 格 → 一格 6~7 帧，同样 27~32fps。
-## 旧版把 30 帧全铺在两格上（0.44s）= 68fps，60Hz 屏幕上几乎每帧都在换腿，
-## 看起来不是"走"而是"抖" —— 这是「走路很重、不丝滑」的头号原因。
+## v4 的 8 帧里两只脚各迈一次（左脚 phase、右脚 phase+0.5），所以一个完整
+## 循环 = 两步 = 两格；每格走半个循环（4 帧），0.22s 一格约 18fps 步频。
+## 四向同一节奏，不再为上下走单独塞 6/7 帧的拼凑循环。
 const WALK_CYCLE_GRIDS_FOR := {
-	"walk_up": 1.0,
-	"walk_down": 1.0,
+	"walk_up": 2.0,
+	"walk_down": 2.0,
+	"walk_left": 2.0,
+	"walk_right": 2.0,
 }
 ## 身体扭转角（攻击甩尾时用；单位度）。位移永远是 0，甩尾靠**旋转**表现。
 var _body_twist: float = 0.0
@@ -1445,24 +1436,20 @@ func _shake_offset() -> Vector2:
 ## 帧动画配置：动作名 -> (帧数, 每秒帧数)
 ## 帧数必须和 assets/sprites/anim/ 下实际生成的帧数一致。
 ##
-## 素材来源（见 tools/art/build_pet_sprites.py）：
-##   idle       = dsh-pet「待机呼吸休闲」 f31..f40，10 帧正面呼吸
-##   walk_*     = dsh-pet「原地左转奔跑」 f21..f53，33 帧侧面跑循环
-##                （源素材朝左；walk_left 用原图，walk_right 用镜像）
-## 33 帧按 20fps 播 = 1.65 秒一个循环，接近真实跑步节奏；
-## 之前 12 帧 @14fps 是"碎步"，现在换成长跑动作后要提速才不发飘。
+## 素材来源：
+##   idle       = assets/sprites/anim/idle_000..055（原待机呼吸，不变）
+##   walk_*     = assets/sprites/anim_v4/ 下 Qoder 用旧帧角色重画的四向步态
+##                （down/up/left/right 各 8 帧；两只脚交替落地，裙摆/头发跟随）。
+## 走路不用墙钟 fps，而是由位移相位 `_walk_phase` 推进，所以这里的 fps 只对
+## idle 生效；帧数 8 必须与 WALK_CYCLE_FRAMES 和实际文件数一致。
 const ANIM_SPEC := {
 	# 待机：29 帧原片正放 + 倒放 = 56 帧严格闭合（接缝差 1.69 / 相邻均值 2.60）
 	"idle": [56, 12.0],
-	# 左右移动：侧身跑循环 30 帧（接缝 3.95 / 相邻均值 10.67）
-	"walk_right": [30, 15.0],
-	"walk_left": [30, 15.0],
-	# 上下移动：walk_down = 正面走路循环 7 帧（接缝 1.19 / 相邻均值 3.25）；
-	# walk_up = 「原地左转奔跑」f037..f040 的 4 帧完整背面 + ping_pong = 6 帧。
-	# （全库没有「站立背面的走路循环」，这 4 帧是最好的可用背面姿势，
-	#   没有腿部交替，只能靠行进位移表达「在走」。）
-	"walk_up": [6, 12.0],
-	"walk_down": [7, 12.0],
+	# Qoder v4 四向步态：每向 8 帧，一个循环两只脚各迈一步。
+	"walk_right": [8, 12.0],
+	"walk_left": [8, 12.0],
+	"walk_up": [8, 12.0],
+	"walk_down": [8, 12.0],
 }
 
 
@@ -1474,8 +1461,10 @@ func _anim_tex(action: String) -> Array:
 	var spec: Array = ANIM_SPEC.get(action, [0, 1.0])
 	var count := int(spec[0])
 	var out: Array = []
+	# 走路只认 Qoder v4 重画稿；旧 anim/walk_* 不再混用（长度、帧数都不同）。
+	var base_dir := "res://assets/sprites/anim_v4/" if action.begins_with("walk_") else "res://assets/sprites/anim/"
 	for i in range(count):
-		var path := "res://assets/sprites/anim/%s_%03d.png" % [action, i]
+		var path := "%s%s_%03d.png" % [base_dir, action, i]
 		if ResourceLoader.exists(path):
 			var t: Texture2D = ResourceLoader.load(path)
 			if t != null:
@@ -1541,4 +1530,3 @@ func _anim_frame_tex(action: String) -> Texture2D:
 		var sub := int(_walk_phase * float(cyc)) % cyc
 		idx = sub % frames.size()
 	return frames[idx]
-

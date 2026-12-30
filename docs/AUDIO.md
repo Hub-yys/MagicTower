@@ -2,7 +2,8 @@
 
 深海魔塔的音乐与音效**全部由 Python 程序化合成**，和项目里所有美术资产一致 ——
 没有任何下载的外部素材，也没有任何二进制文件是"手工准备"的。
-所有声音都能从两行 Python 重新生成，产物是 18 个 16bit 单声道 WAV。
+所有声音都能从两行 Python 重新生成，产物是 26 个 16bit 单声道 WAV
+（12 首 BGM + 14 个音效）。
 
 ---
 
@@ -19,15 +20,18 @@
 
 ```
 tools/art/synth_core.py   纯 Python 合成引擎（约 380 行）
-tools/art/make_audio.py   18 个声音的"乐谱"（约 560 行）
-assets/audio/*.wav        产物（18 个，共 4903.5 KB）
+tools/art/make_audio.py   原有四首 BGM + 14 个音效的"乐谱"
+tools/art/make_music.py   扩展八首配乐：标题/商店/普通战斗/后五章探索
+assets/audio/*.wav        产物（26 个，共约 15234 KB）
 ```
 
 重新生成：
 
 ```bash
 cd MagicTower
-py -u tools/art/make_audio.py          # 13 秒，末行打印 AUDIO_GEN=OK
+py -u tools/art/make_audio.py          # 全量重建（含扩展八首），末行打印 AUDIO_GEN=OK
+# 或只重建扩展八首：
+# py -u tools/art/make_music.py        # 末行打印 MUSIC_GEN=OK
 export APPDATA="D:\AI WorkSpace\DeepseekSpace\_tmp_appdata"
 "D:/Godot 4.7/Godot_v4.7.2-stable_win64_console.exe" --headless --editor --path . --quit
 ```
@@ -52,14 +56,27 @@ export APPDATA="D:\AI WorkSpace\DeepseekSpace\_tmp_appdata"
 
 ## 3. 曲目
 
-### BGM（4 首）
+### BGM（12 首）
 
 | key | 文件 | 时长 | 循环 | 用途 |
 | --- | --- | --- | --- | --- |
-| `tower` | `bgm_tower.wav` | 58.18s | ✅ | F1~F9 主循环 |
-| `boss` | `bgm_boss.wav` | 20.87s | ✅ | F10 塔主层 |
+| `title` | `bgm_title.wav` | 32.00s | ✅ | 标题 / 主菜单（D 小调，60 BPM，宽广大气） |
+| `tower` | `bgm_tower.wav` | 58.18s | ✅ | 第一章 潮汐浅层探索 |
+| `coral` | `bgm_coral.wav` | 36.00s | ✅ | 第二章 珊瑚回廊（D 大调，80 BPM，流动明亮） |
+| `wreck` | `bgm_wreck.wav` | 32.00s | ✅ | 第三章 沉船墓场（A 小调，60 BPM，慢、回声重） |
+| `rift` | `bgm_rift.wav` | 30.00s | ✅ | 第四章 深渊裂谷（96 BPM，低音脉冲 + 暗色固定音型） |
+| `whale` | `bgm_whale.wav` | 40.00s | ✅ | 第五章 鲸骨王庭（48 BPM，极慢、空灵鲸歌） |
+| `throne` | `bgm_throne.wav` | 32.00s | ✅ | 第六章 海皇王座（90 BPM，庄重行进 + 仪式钟琴） |
+| `battle` | `bgm_battle.wav` | 15.00s | ✅ | 普通怪实时交战期间（128 BPM，紧凑不压过 Boss） |
+| `shop` | `bgm_shop.wav` | 22.857s | ✅ | 商店打开期间（G 大调，钟琴/拨弦的温暖市集感） |
+| `boss` | `bgm_boss.wav` | 20.87s | ✅ | 与 Boss 怪实际交战时（三全音，92 BPM） |
 | `victory` | `bgm_victory.wav` | 14.00s | ❌ | 通关 |
 | `gameover` | `bgm_gameover.wav` | 16.00s | ❌ | 失败 |
+
+**场景切换规则（main.gd `_sync_bgm`）**：标题锁定 `title`；商店打开时 `shop`；
+实际交战期间普通怪 `battle`、Boss 怪 `boss`；其余探索状态按 C++ 
+`get_level_info()["chapter"]` 选六章主题。Boss 所在楼层在未交战时播放本章探索曲，
+交战才切 `boss`，战斗/死亡结算后释放回探索，结局由 `victory`/`gameover` 锁定。
 
 **主循环**：Dm 调，66 BPM，16 小节。三个声部叠加 ——
 低音 drone（`D2`，带 0.055Hz 的"呼吸"颤音）、
@@ -142,7 +159,8 @@ w.loop_end = maxi(1, int(w.get_length() * float(w.mix_rate)) - 1)  # 采样帧�
 ```gdscript
 play_bgm(key, fade := 0.55)       # 同一首正在播时直接返回（不重头开始）
 stop_bgm(fade := 0.4)
-bgm_for_floor(floor_no) -> String # >= 10 -> "boss"，否则 "tower"
+explore_bgm_for_chapter(chapter)  # 1..6 -> tower/coral/wreck/rift/whale/throne
+bgm_for_floor(floor_no, has_boss := false) -> String  # 保留的兼容映射，has_boss=true -> boss
 play_sfx(key, pitch := 1.0, db_offset := 0.0)
 set_music_gain(v) / set_sfx_gain(v) / set_enabled(on)
 ```
@@ -162,10 +180,11 @@ set_music_gain(v) / set_sfx_gain(v) / set_enabled(on)
 
 ## 6. 回归验证（第 22 套）
 
-`tools/verify_audio.gd`（约 450 行，**223 项断言**）。
+`tools/verify_audio.gd`（**329 项断言**）验证资源、PCM、循环、播放和接线；
+`tools/verify_music_scenes.gd`（**18 项断言**）验证标题/六章/商店/战斗/Boss/结局/重开的 BGM 状态。
 
 ```
-A. 载入       18 个资源全部 ResourceLoader.exists() == true
+A. 载入       26 个资源全部 ResourceLoader.exists() == true
 B. 格式       RIFF/WAVE 合法、PCM、单声道、22050、16bit
 C. 电平       峰值 0.70~0.99、RMS >= 0.04
 D. 首尾       循环曲：首尾差 <= 本曲峰值 * 2%；非循环曲/音效：首尾淡到静音
@@ -174,7 +193,7 @@ F/G. 播放     playing == true、位置真的在推进、重复播不重置
 H. 并发       8 路池能同时响 5 个
 I. 降级       缺失资源不崩、不刷屏
 J. 反例自检   三条（见下）
-K. 接线       main.gd 里 14 个音效 + 换层切曲 + 结局切曲全部真的写了
+K. 接线       main.gd 里 14 个音效 + 标题/商店/战斗/Boss/章节/结局切曲全部真的写了
 ```
 
 ### 为什么 B/C/D 要直接读源 WAV 字节
@@ -221,7 +240,7 @@ K. 接线       main.gd 里 14 个音效 + 换层切曲 + 结局切曲全部真�
 ## 7. 修改音频的步骤
 
 ```bash
-# 1. 改乐谱（tools/art/make_audio.py 里的 build_* / sfx_* 函数）
+# 1. 改乐谱（原有四首/音效在 make_audio.py；扩展八首在 make_music.py）
 # 2. 重新生成
 py -u tools/art/make_audio.py
 

@@ -179,6 +179,13 @@ var _last_step_t := -1.0
 ## 而「玩家想不想听」是游戏层的事 —— 两件事混在一个变量里，
 ## 以后想加「设置面板里的音乐/音效分离开关」就得推倒重来。
 var _muted := false
+## 战斗倍速（1× / 2× / 3×）。只加快实时战斗的模拟推进，不改书页规则、
+## 不改属性，也不能在战斗中手动操作；顶栏按钮或 T 键循环切换。
+const COMBAT_SPEEDS: Array[float] = [1.0, 2.0, 3.0]
+var _combat_speed_index := 0
+## BGM 的场景态：普通战斗 / Boss 战只在实际交战期间占主题，结束立刻回本章探索曲。
+var _combat_music_active := false
+var _combat_is_boss := false
 ## 每帧鼠标悬停格（-1 表示不在棋盘上）。
 var _hover_cell := Vector2i(-1, -1)
 
@@ -250,10 +257,16 @@ func _any_panel_open() -> bool:
 ## 浮层挪到屏幕中央后盖在棋盘上，而 `_input` 会把棋盘上的点击全吃掉
 ## （拿去攻击/寻路）。所以这里先判断一次：点在浮层上 → 不拦截，
 ## 让事件正常落到浮层的按钮 / 关闭处理上。
-func _craft_overlay_hit(global_pos: Vector2) -> bool:
+func _craft_overlay_open() -> bool:
 	if _book == null:
 		return false
 	if not _book.has_method("is_craft_open") or not bool(_book.call("is_craft_open")):
+		return false
+	return true
+
+
+func _craft_overlay_hit(global_pos: Vector2) -> bool:
+	if not _craft_overlay_open():
 		return false
 	var box: Control = _book.get("_craft_box")
 	if box == null or not box.visible:
@@ -322,6 +335,26 @@ func _ready() -> void:
 		_menu.call("open", true, 0)
 
 
+## 当前战斗倍率（测试与战斗循环共用唯一来源）。
+func combat_speed() -> float:
+	return COMBAT_SPEEDS[clampi(_combat_speed_index, 0, COMBAT_SPEEDS.size() - 1)]
+
+
+func _apply_combat_speed_ui() -> void:
+	if _topbar != null and _topbar.has_method("set_combat_speed_text"):
+		var sp := combat_speed()
+		_topbar.call("set_combat_speed_text", "战斗 ×%d" % int(sp), sp > 1.0)
+
+
+func _cycle_combat_speed() -> void:
+	_combat_speed_index = (_combat_speed_index + 1) % COMBAT_SPEEDS.size()
+	_apply_combat_speed_ui()
+	if _fx != null and _fx.has_method("notice"):
+		var vp := get_viewport_rect().size
+		_fx.notice("战斗速度 ×%d" % int(combat_speed()), Vector2(vp.x * 0.5, vp.y * 0.09),
+			MtPalette.GOLD, 18)
+
+
 ## 标题菜单要不要在开机时自动弹出。
 ##
 ## ★ headless 下默认**不弹**，原因与「菜单本身有问题」无关：
@@ -364,9 +397,9 @@ func _set_title_screen(on: bool) -> void:
 	if _marker != null and on:
 		_marker.visible = false
 	if on:
-		# 标题画面不该有战斗音乐 —— 玩家还没开始。
+		# 标题画面播放专属主题，不再静音冷场，也不能沿用塔内探索曲。
 		if _audio != null:
-			_audio.stop_bgm(0.25)
+			_audio.play_bgm("title", 0.45)
 		if _cursor != null:
 			_cursor.set_wanted(false)
 	else:
@@ -416,22 +449,19 @@ func _boot() -> void:
 			_book.call("close")
 
 	_topbar.set_level_label(String(_last_stats.get("level_label", "1-1")))
-	# 第五十八轮（用户 m00635/m00731）：书页下半改成道具袋 + 全拖拽，右键改成查看怪物信息，
-	# 所以这两句提示都得跟着改 —— 顶栏是玩家唯一会读的操作说明，写错了比没有更糟。
-	# 第六十轮（用户 m02503 需求 4）：书页本身也能拖、能右键旋转，右键的语义再加一种。
-	# 第六十二轮：再补一个 R —— 右键要求先瞄准**空白页格**，而 R 只要鼠标停在那张页上
-	# 就行（停在页上的道具上也算），键盘手不用为了转一下页先把光标挪到空格上。
-	# 提示栏只放框外最常用的那几条；旋转书页这种在面板内的操作，玩家一悬停就会看到
-	# 副标题里的「右键/R 旋转」，所以这里只带一句「右键 查看怪物    R 旋转书页」。
-	_topbar.set_hint("方向键/WASD 移动    回车/空格 交互    B 刷新书页    拖拽 摆放/收回    右键 查看怪物    R 旋转书页")
+	# 提示必须与实际语义一致：左键查看（怪物/道具详情），右键负责世界里的
+	# 寻路/自动战斗以及书页里的合成升阶；T 切换倍速，B 整理书页。
+	_topbar.set_hint("移动  WASD/方向键 · 交互  Enter · 左键  查看怪物/道具详情\n"
+		+ "右键  空地寻路 / 怪物自动战斗 / 道具合成升阶\n"
+		+ "T  战斗倍速 · R  旋转书页 · B  整理书页")
+	_apply_combat_speed_ui()
 	_topbar.visible = not _title_screen
 
-	# 开局音乐：按楼层选曲（第 1 层 -> tower）。
-	# reset() 之后楼层一定是 1，所以这里可以直接问 _api。
-	# 第六十六轮：标题画面上不放战斗音乐 —— 玩家还没点「开始游戏」。
+	# 开局音乐：标题画面播专属 title；开始/重开后按当前章节选探索主题。
+	# 标题画面不再冷场，也不会误播塔内曲。
 	if _title_screen:
 		if _audio != null:
-			_audio.stop_bgm(0.15)
+			_audio.play_bgm("title", 0.4)
 	else:
 		_sync_bgm()
 
@@ -593,6 +623,8 @@ func _connect_signals() -> void:
 	_end_screen.quit_pressed.connect(_on_quit_pressed)
 	_error_screen.retry_pressed.connect(_on_retry_pressed)
 	_error_screen.quit_pressed.connect(_on_quit_pressed)
+	if _topbar != null and _topbar.has_signal("speed_cycle_requested"):
+		_topbar.connect("speed_cycle_requested", _cycle_combat_speed)
 
 	# ---- 游戏菜单（第六十五轮，用户 m08021 需求 2）
 	if _menu != null:
@@ -700,6 +732,7 @@ func _on_menu_load_slot(slot: int) -> void:
 	# 读档之后要按新状态整屏刷新：属性栏 / 棋盘 / 书页 / 顶栏 / BGM。
 	_sync_state()
 	_board.refresh_all()
+	_sync_bgm()
 	_refresh_menu_state()
 
 
@@ -784,6 +817,7 @@ func _on_quit_pressed() -> void:
 func _on_shop_closed() -> void:
 	# 关闭商店本身也需要通知 C++ 刷新（商店开关状态由 C++ 持有）
 	_sync_state()
+	_sync_bgm()
 
 
 # ================================================================ 书页 / 道具袋（BOOK_SPEC §7）
@@ -814,6 +848,8 @@ func _open_book() -> void:
 	_book.refresh(_api.get_book_info())
 	if _book.has_method("flash"):
 		_book.call("flash")
+	if _book.has_method("toast"):
+		_book.call("toast", "书页已整理", MtPalette.ACCENT)
 	if _cursor != null:
 		_cursor.set_wanted(false)
 	_hover_cell = Vector2i(-1, -1)
@@ -951,7 +987,8 @@ func _poll_monster_turn(delta: float) -> void:
 	if not _running or _busy or _end_screen.is_showing():
 		return
 	# 背包打开时也停下 —— 「屯药水到快死才喝」正是要在被怪打的时候开背包
-	if _any_panel_open():
+	# 合成/升阶浮层打开时同样冻结怪物回合计时，关掉浮层再从原进度继续。
+	if _any_panel_open() or _craft_overlay_open():
 		return
 	if _api.is_game_over() or _api.is_victory():
 		return
@@ -1013,7 +1050,7 @@ func _apply_hover_cell(cell: Vector2i) -> void:
 func _can_hover() -> bool:
 	if not _running or _busy or _end_screen.is_showing():
 		return false
-	if _any_panel_open() or _error_screen.visible:
+	if _any_panel_open() or _error_screen.visible or _craft_overlay_open():
 		return false
 	if _api == null:
 		return false
@@ -1115,6 +1152,9 @@ func _alias_pressed(action: String) -> bool:
 ## 注意：这里**不能用 _busy 做门禁**——_busy 在一整段演出（含 await）期间都为 true，
 ## 会把连走完全挡住，表现为「按住只走一格」。改为用 _input_lock 这个短冷却来控制节奏。
 func _poll_hold_move(delta: float) -> void:
+	# 合成/升阶弹框打开 = 游戏自动暂停：不推进长按/缓冲，保留现场。
+	if _craft_overlay_open():
+		return
 	if not _running or _end_screen.is_showing():
 		_hold_dir = Vector2i.ZERO
 		_clear_buffer()
@@ -1397,6 +1437,9 @@ func _nearest_adjacent_to(from: Vector2i, target: Vector2i) -> Vector2i:
 
 ## 每帧推进自动行走：空闲时朝路径的下一步发一步。
 func _poll_auto_walk() -> void:
+	# 浮层打开时冻结自动寻路（不要清除目标，关掉后可从同一格继续）。
+	if _craft_overlay_open():
+		return
 	if _auto_target.x < 0:
 		# 没在寻路了 —— 成功态的落点标记该淡出了（失败态自己会淡出）
 		if _marker_persist:
@@ -1524,6 +1567,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if _end_screen.is_showing():
 		return
+	if _craft_overlay_open():
+		# 合成/升阶浮层是模态的：只让落在浮层内的点击交给 GUI（按钮/关闭）；
+		# 点外面收起浮层，但绝不穿透到棋盘触发寻路或攻击。
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+			var cmb := event as InputEventMouseButton
+			if not _craft_overlay_hit(cmb.position):
+				_book.call("_hide_craft")
+				get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 
@@ -1585,6 +1637,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _end_screen.is_showing():
 		return
+	if _craft_overlay_open():
+		# 暂停期间的键盘输入不驱动游戏；Esc 只收起合成/升阶浮层。
+		if event is InputEventKey:
+			var ck := event as InputEventKey
+			if ck.pressed and not ck.echo and ck.keycode == KEY_ESCAPE:
+				_book.call("_hide_craft")
+				get_viewport().set_input_as_handled()
+		return
+
+	# ---- T：战斗倍速循环 1× → 2× → 3×（实时战斗期间也可切）
+	if event is InputEventKey:
+		var tk := event as InputEventKey
+		if tk.pressed and not tk.echo and tk.keycode == KEY_T:
+			_cycle_combat_speed()
+			get_viewport().set_input_as_handled()
+			return
 
 	# ---- B / Tab / K：开关**书页**（背包乱斗的 6×5 格盘，BOOK_SPEC §7.2）
 	#
@@ -1796,6 +1864,10 @@ func _fight_by_tail(monster_cell: Vector2i, mon: Dictionary) -> void:
 		return
 
 	var mon_name := String(begin.get("monster", {}).get("name", "敌人"))
+	# 进入实时交战：普通怪切 battle，Boss 切 boss；结束/死亡后再回本章探索曲。
+	_combat_music_active = true
+	_combat_is_boss = bool(begin.get("monster", {}).get("is_boss", mon.get("is_boss", false)))
+	_sync_bgm()
 
 	# 开战横幅（放在棋盘上方中央，不要压住怪物区域）
 	# ⚠️ 纵向坐标必须按视口比例算：这里曾经写死 Vector2(480, 150)，
@@ -1828,18 +1900,21 @@ func _fight_by_tail(monster_cell: Vector2i, mon: Dictionary) -> void:
 		#   写死 1/60 会让「战斗时间」比真实时间慢好几倍 ——
 		#   表现为探针等 15 秒、战斗其实只推进了 4 秒，永远打不完。
 		var t0 := Time.get_ticks_msec()
-		var events: Array = _api.combat_tick(delta_prev)
+		# 倍速只放大实时战斗的时间步：结果仍完全由 C++ 书页/属性结算决定，
+		# 玩家不能也不会在战斗中插入手动喝药/技能。三档只改变等待时长。
+		var speed_now: float = combat_speed()
+		var events: Array = _api.combat_tick(delta_prev * speed_now)
 		var spent := float(Time.get_ticks_msec() - t0) / 1000.0
 
 		if events.is_empty():
 			await _wait(1.0 / 60.0)
 			var real_now := Time.get_ticks_msec()
 			delta_prev = maxf(0.001, float(real_now - t0) / 1000.0)
-			elapsed += delta_prev
+			elapsed += delta_prev * speed_now
 			continue
 
 		# 有事件：按真实耗时累加，避免漏计时
-		elapsed += maxf(0.001, spent)
+		elapsed += maxf(0.001, spent) * speed_now
 		delta_prev = maxf(0.001, spent)
 
 		for ev in events:
@@ -1853,7 +1928,7 @@ func _fight_by_tail(monster_cell: Vector2i, mon: Dictionary) -> void:
 					_board.play_swing(facing, swing_i)
 					_board.shake(4.5, 0.14)
 					_board.flash_cell(monster_cell)
-					_fx.damage_number(my_dmg, center + Vector2(0, -8 - 14.0 * float(swing_i % 3)))
+					_fx.damage_number(my_dmg, center)
 					swing_i += 1
 				"player_miss":
 					# 打空：只播挥击动画，不弹伤害数字。
@@ -1865,11 +1940,15 @@ func _fight_by_tail(monster_cell: Vector2i, mon: Dictionary) -> void:
 					swing_i += 1
 				"enemy_hit":
 					var enemy_dmg := int(ev.get("dmg", 0))
+					# 逐击实时同步：combat_tick 的 enemy_hit 事件自带本刀结算后的
+					# 玩家 HP（字段 hp）。在演出这一刀的同帧就刷新左栏血条/数值，
+					# 不能等整个实时战斗循环结束、end_combat 返回后才统一结算。
+					_apply_live_hp(int(ev.get("hp", _last_stats.get("hp", 0))))
 					if enemy_dmg > 0:
 						_board.hit_recoil(facing)
 						_board.shake(2.5, 0.10)
 						var pc: Vector2 = _player_center()
-						_fx.damage_number(enemy_dmg, pc + Vector2(0, -10))
+						_fx.player_damage_number(enemy_dmg, pc)
 				"enemy_miss":
 					pass
 				"kill", "player_died":
@@ -1884,6 +1963,8 @@ func _fight_by_tail(monster_cell: Vector2i, mon: Dictionary) -> void:
 
 	# 清掉血条
 	_fx.clear_enemy_hp_bar()
+	# 战斗结束先收走残留的伤害飘字，经验/金币从空位置弹出，不和上一刀叠字。
+	_fx.clear_damage_numbers()
 
 	# ---- 3) 收尾：怪物已死则由 C++ 清格并让玩家走进去
 	var fin: Dictionary = _api.end_combat()
@@ -1932,6 +2013,11 @@ func _fight_by_tail(monster_cell: Vector2i, mon: Dictionary) -> void:
 			_show_end("victory")
 		elif _api.is_game_over() and not _end_screen.is_showing():
 			_show_end("dead")
+	# 战斗结束/结算画面不再占用战斗曲：活着回到本章探索，结局曲由 _show_end 锁定。
+	_combat_music_active = false
+	_combat_is_boss = false
+	if _running and not _end_screen.is_showing():
+		_sync_bgm()
 
 
 # ================================================================ 动作：交互
@@ -2086,13 +2172,28 @@ func _sfx(key: String, pitch: float = 1.0, db_offset: float = 0.0) -> void:
 	_audio.play_sfx(key, pitch, db_offset)
 
 
-## 按当前关卡同步 BGM。换层后调用；同一首正在播时内部直接返回（不重头开始）。
+## 按当前场景同步 BGM：标题主题 / 商店 / 普通战斗 / Boss 战 / 本章探索。
+## 优先级从高到低：标题与结局由各自入口锁定；之后是商店、交战、探索。
+## 同一首正在播时 AudioManager 内部直接返回（不重头开始）。
 func _sync_bgm() -> void:
-	if _audio == null or _api == null:
+	if _audio == null:
+		return
+	if _title_screen:
+		_audio.play_bgm("title", 0.4)
+		return
+	if _api == null:
+		return
+	if _end_screen != null and _end_screen.is_showing():
+		return
+	if _shop != null and _shop.is_open():
+		_audio.play_bgm("shop", 0.28)
+		return
+	if _combat_music_active:
+		_audio.play_bgm("boss" if _combat_is_boss else "battle", 0.22)
 		return
 	var info: Dictionary = _api.get_level_info()
-	_audio.play_bgm(_audio.bgm_for_floor(int(_api.get_floor()),
-			bool(info.get("has_boss", false))))
+	var chapter := int(info.get("chapter", 1))
+	_audio.play_bgm(_audio.explore_bgm_for_chapter(chapter), 0.45)
 
 
 ## M 键：静音 / 取消静音。
@@ -2266,6 +2367,9 @@ func _play_monster_turn() -> void:
 	var events: Array = res.get("events", [])
 	if events.is_empty():
 		return
+	# 被查看的怪移动后继续跟随它：move 事件带旧格 → 新格；只认「从当前查看格
+	# 出发」的那一条，不跟随随后把它旧格填上的另一只怪。
+	_follow_monster_view_for_moves(events)
 
 	# 先把所有"移动"事件一次性应用，避免动画互相打断
 	for ev in events:
@@ -2290,7 +2394,7 @@ func _play_monster_turn() -> void:
 		_board.shake(3.5, 0.14)
 		if dmg > 0:
 			var pc: Vector2 = _player_center()
-			_fx.damage_number(dmg, pc + Vector2(0, -10))
+			_fx.player_damage_number(dmg, pc + Vector2(0, -10))
 			# 朝向这只怪物，让玩家看起来是被打到的
 			var d: Vector2i = cell - _board.player_cell()
 			if absi(d.x) + absi(d.y) == 1:
@@ -2327,7 +2431,7 @@ func _play_blocked(r: Dictionary = {}) -> void:
 		var cell: Vector2i = _board.player_cell() + _facing_of_api()
 		var mon: Dictionary = _api.get_monster_info(cell.x, cell.y)
 		var mname := String(mon.get("name", "怪物"))
-		_fx.notice("左键点「%s」攻击" % mname,
+		_fx.notice("右键点「%s」自动战斗" % mname,
 			_board_center(cell) + Vector2(0, -6), MtPalette.ACCENT, 14)
 
 	await _wait(BLOCKED_ANIM_WAIT)
@@ -2612,6 +2716,7 @@ func _play_shop_open(r: Dictionary) -> void:
 		shop = _api.get_shop_info()
 	_sfx("sfx_shop")
 	_shop.open_with(_api, shop)
+	_sync_bgm()
 	await _wait(0.10)
 
 
@@ -2647,6 +2752,19 @@ func _apply_stats(_r: Dictionary, stats: Dictionary) -> void:
 	_refresh_monster_panel()
 
 
+## 实时战斗中只更新玩家 HP 的轻量同步（不推进回合/背包/怪物面板等其它状态）。
+## 数据来自 C++ combat_tick 每刀的 `hp` 字段；`_last_stats` 也同步更新，
+## 下一次其它结算读「上一份 stats」时不会拿到旧血量。
+func _apply_live_hp(hp: int) -> void:
+	var s: Dictionary = _last_stats.duplicate()
+	if s.is_empty():
+		s = _api.get_stats()
+	s["hp"] = maxi(0, hp)
+	_last_stats = s
+	if _hero != null:
+		_hero.update_stats(s)
+
+
 ## 左栏下半「怪物信息」：始终显示**玩家正前方那一格**的怪物。
 ## 战斗中的攻击目标是鼠标点的那只，但面板固定显示正前方，和角色朝向一致。
 ##
@@ -2659,14 +2777,36 @@ func _refresh_monster_panel() -> void:
 		return
 	if _monster.is_viewing():
 		var vc: Vector2i = _monster.view_cell()
-		if _api.get_monster_info(vc.x, vc.y).is_empty():
+		var now_mon: Dictionary = _api.get_monster_info(vc.x, vc.y)
+		# 位于已跟随的新格时，把当前 HP/攻防/能否战胜等最新数据重新画进面板，
+		# 保持查看模式；只有目标真的消失或同格换成了别的怪才退出。
+		if now_mon.is_empty() or not _monster.view_matches(now_mon):
 			_monster.clear_view()
 		else:
+			_monster.show_monster_view(now_mon, vc)
 			return
 	var facing: Vector2i = _facing_of_api()
 	var cell: Vector2i = _pc() + facing
 	var mon: Dictionary = _api.get_monster_info(cell.x, cell.y)
 	_monster.show_monster(mon)
+
+
+## 怪物行动返回的 move 事件是「哪一只怪离开哪一格、走到哪里」的权威凭据。
+## 被查看的怪一旦移动，把查看锁定从旧格迁到新落点；之后 `_sync_state()`
+## 刷新面板时会在新格读到同一只怪并更新数值，因此信息不会消失也不会过期。
+## 只跟随「从本回合开始时的查看格出发」那条事件：目标只有一步，不能把随后
+## 走进它旧格的另一只怪误当成目标继续跟。
+func _follow_monster_view_for_moves(events: Array) -> void:
+	if _monster == null or not _monster.is_viewing():
+		return
+	var vc: Vector2i = _monster.view_cell()
+	for ev in events:
+		if String(ev.get("kind", "")) != "move":
+			continue
+		var from_cell := Vector2i(int(ev.get("from_x", -1)), int(ev.get("from_y", -1)))
+		if from_cell == vc:
+			_monster.follow_view_cell(Vector2i(int(ev.get("x", -1)), int(ev.get("y", -1))))
+			return
 
 
 func _sync_state(r: Dictionary = {}) -> void:

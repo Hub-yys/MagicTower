@@ -66,6 +66,9 @@ var _title: Label
 var _subtitle: Label
 var _body: VBoxContainer
 var _hint: Button
+## 当前页可用的主菜单按钮（键盘 ↑↓ 导航，跳过 disabled）。
+var _key_buttons: Array[Button] = []
+var _key_focus: int = 0
 
 ## 图鉴当前分类（0 怪物 / 1 道具 / 2 升级）
 var _codex_tab: int = 0
@@ -147,6 +150,9 @@ func _ready() -> void:
 	_title_row.add_child(text_col)
 
 	_title = UiKit.make_label("深 海 魔 塔", UiKit.fs(34, 1.0), MtPalette.ACCENT)
+	# 背景是动态深海（光柱 + 水母），纯色标题压不住 —— 加一圈深色描边。
+	_title.add_theme_color_override("font_outline_color", Color(0.016, 0.055, 0.078, 0.92))
+	_title.add_theme_constant_override("outline_size", 8)
 	text_col.add_child(_title)
 
 	# ★ 副标题已按用户要求删除（「干掉」）。
@@ -290,11 +296,11 @@ func _relayout() -> void:
 			(disp.y - rh) * 0.5 + drop)
 
 	# 子项字号随 _s
-	_title.add_theme_font_size_override("font_size", UiKit.fs(34, _s))
+	_title.add_theme_font_size_override("font_size", UiKit.fs(44, _s))
 	_subtitle.add_theme_font_size_override("font_size", UiKit.fs(13, _s))
 	_hint.add_theme_font_size_override("font_size", UiKit.fs(17, _s))
 	if _logo != null:
-		_logo.custom_minimum_size = Vector2(72.0 * _s, 72.0 * _s)
+		_logo.custom_minimum_size = Vector2(96.0 * _s, 96.0 * _s)
 
 
 ## 显示/隐藏标题行（logo + 名称）。
@@ -374,30 +380,136 @@ func _clear_body() -> void:
 		c.queue_free()
 
 
-## 菜单项按钮。用 `HoverButton`（悬浮高亮 + 放大，见需求 4）。
+## 菜单项按钮 —— 无框文字项（用户反馈：选中项外面的圆角胶囊框是多余的）。
 ##
 ## ⚠️ 宽度不再从 `_card.size.x` 推导 —— 卡片是"按内容收"的，
 ##    而按钮本身就是内容之一，从它推导宽度会形成循环依赖
-##    （卡片宽 → 按钮宽 → 卡片宽…）。改成固定比例基准，见 `MENU_ITEM_W_R`。
+##    （卡片宽 → 按钮宽 → 卡片宽…）。改成固定基准，见 `_item_width()`。
+##
+## `parent` 默认为 `_body`；存档槽 / 设置行要放进内容面板里时传内层 VBox。
 func _button(text: String, cb: Callable, disabled: bool = false,
-		height: float = 52.0) -> Button:
+		height: float = ITEM_H, parent: Control = null,
+		width: float = -1.0) -> Button:
 	var b := Button.new()
 	b.set_script(HoverButton)
 	b.text = text
-	b.custom_minimum_size = Vector2(_menu_item_width(), height * _s)
-	b.add_theme_font_size_override("font_size", UiKit.fs(20, _s))
+	var w := _item_width() if width <= 0.0 else width
+	b.custom_minimum_size = Vector2(w, height * _s)
+	b.add_theme_font_size_override("font_size", UiKit.fs(21, _s))
 	b.disabled = disabled
 	if not disabled:
 		b.pressed.connect(cb)
 	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	# 透明底 + 无边框：让"文字本身"成为视觉主体（与 logo 一起构成居中排版）
-	b.add_theme_stylebox_override("normal", _flat_style(Color(0, 0, 0, 0)))
-	b.add_theme_stylebox_override("hover", _flat_style(Color(0, 0, 0, 0)))
-	b.add_theme_stylebox_override("pressed", _flat_style(Color(0, 0, 0, 0)))
-	b.add_theme_stylebox_override("disabled", _flat_style(Color(0, 0, 0, 0)))
-	_body.add_child(b)
+	# 菜单项直接显示在动态深海背景上：不画任何胶囊底、描边、投影或焦点框。
+	# 透明 StyleBoxEmpty 仍保留原按钮的宽高作为点击热区；悬浮反馈只由
+	# HoverButton 的 scale + 字体变强调色完成（不改字号、不重排）。
+	var bare := StyleBoxEmpty.new()
+	b.add_theme_stylebox_override("normal", bare)
+	b.add_theme_stylebox_override("hover", bare)
+	b.add_theme_stylebox_override("pressed", bare)
+	b.add_theme_stylebox_override("disabled", bare)
+	b.add_theme_stylebox_override("focus", bare)
+	if disabled:
+		b.add_theme_color_override("font_disabled_color", MtPalette.DIM)
+	(parent if parent != null else _body).add_child(b)
+	if not disabled:
+		_key_buttons.append(b)
+		b.mouse_entered.connect(_on_key_button_mouse_entered.bind(b))
 	return b
+
+
+# ================================================================ 深海主题构件
+
+## 菜单项基准尺寸（逻辑像素，实际再乘 `_s`）。
+const ITEM_W := 400.0
+const ITEM_H := 58.0
+
+
+## 圆角「气泡」样式：仍供图鉴分类页签等带明确边界的子页控件使用。
+## 主菜单 / 暂停菜单的按钮不再使用它（见 `_button` 的透明热区）。
+func _pill(fill: Color, border: Color, radius_px: float,
+		shadow: bool = true) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(int(radius_px * _s))
+	sb.content_margin_left = 18.0 * _s
+	sb.content_margin_right = 18.0 * _s
+	sb.content_margin_top = 8.0 * _s
+	sb.content_margin_bottom = 8.0 * _s
+	if shadow:
+		sb.shadow_color = Color(0.0, 0.03, 0.05, 0.45)
+		sb.shadow_size = int(8.0 * _s)
+		sb.shadow_offset = Vector2(0.0, 3.0 * _s)
+	return sb
+
+
+## 菜单项宽度：固定基准，不跟着视口宽度跑（按钮太宽会像一条横幅）。
+func _item_width() -> float:
+	return ITEM_W * _s
+
+
+## 内容面板（存档槽 / 设置）—— 深渊色底 + 细描边 + 圆角。
+func _make_card(w: float) -> VBoxContainer:
+	var pc := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.035, 0.098, 0.133, 0.88)
+	sb.border_color = MtPalette.BORDER
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(int(16.0 * _s))
+	sb.content_margin_left = 34.0 * _s
+	sb.content_margin_right = 34.0 * _s
+	sb.content_margin_top = 28.0 * _s
+	sb.content_margin_bottom = 28.0 * _s
+	sb.shadow_color = Color(0.0, 0.02, 0.04, 0.50)
+	sb.shadow_size = int(14.0 * _s)
+	sb.shadow_offset = Vector2(0.0, 4.0 * _s)
+	pc.add_theme_stylebox_override("panel", sb)
+	pc.custom_minimum_size = Vector2(w, 0.0)
+	pc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", int(14.0 * _s))
+	inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	pc.add_child(inner)
+	_body.add_child(pc)
+	return inner
+
+
+## 装饰分隔线：两段细线夹一颗海光菱形。
+func _make_ornament(w: float) -> Control:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", int(12.0 * _s))
+	row.custom_minimum_size = Vector2(w, int(20.0 * _s))
+	row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var gem := UiKit.make_label("◆", UiKit.fs(11, _s), MtPalette.ACCENT)
+	gem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	for side in range(2):
+		var line := ColorRect.new()
+		line.color = Color(MtPalette.BORDER.r, MtPalette.BORDER.g, MtPalette.BORDER.b, 0.85)
+		line.custom_minimum_size = Vector2(w * 0.28, 1.0)
+		line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(line)
+		if side == 0:
+			row.add_child(gem)
+	return row
+
+
+## 子页页眉：页名 + 装饰线。ROOT 页不用它（ROOT 有 logo 标题行）。
+func _page_header(text: String, w: float) -> void:
+	var lb := UiKit.make_label(text, UiKit.fs(30, _s), MtPalette.ACCENT)
+	lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lb.custom_minimum_size = Vector2(w, int(46.0 * _s))
+	_body.add_child(lb)
+	_body.add_child(_make_ornament(w))
 
 
 ## 菜单项宽度 —— **唯一宽度来源**。
@@ -430,21 +542,11 @@ func _viewport_size() -> Vector2:
 	return Vector2(2400, 1350)
 
 
-## 纯色（或无）圆角 stylebox，用于让按钮只剩文字。
-func _flat_style(c: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = c
-	sb.set_corner_radius_all(int(6 * _s))
-	sb.content_margin_left = 12 * _s
-	sb.content_margin_right = 12 * _s
-	sb.content_margin_top = 6 * _s
-	sb.content_margin_bottom = 6 * _s
-	return sb
-
-
 func _rebuild() -> void:
 	if _body == null:
 		return
+	_key_buttons.clear()
+	_key_focus = 0
 	_clear_body()
 	match _page:
 		Page.ROOT:
@@ -461,6 +563,29 @@ func _rebuild() -> void:
 	# 这里用 `call_deferred`：`_body` 的 `get_combined_minimum_size()` 必须等
 	# 子节点排完一次序才准，同一帧内拿到的是旧值。
 	_relayout.call_deferred()
+	_apply_key_focus.call_deferred()
+
+
+func _on_key_button_mouse_entered(btn: Button) -> void:
+	for i in range(_key_buttons.size()):
+		if _key_buttons[i] == btn:
+			_key_focus = i
+		elif is_instance_valid(_key_buttons[i]):
+			_key_buttons[i].call("set_keyboard_focus", false)
+
+
+func _apply_key_focus() -> void:
+	for i in range(_key_buttons.size()):
+		var b := _key_buttons[i]
+		if is_instance_valid(b):
+			b.call("set_keyboard_focus", i == _key_focus and is_visible_in_tree())
+
+
+func _move_key_focus(delta_i: int) -> void:
+	if _key_buttons.is_empty():
+		return
+	_key_focus = posmod(_key_focus + delta_i, _key_buttons.size())
+	_apply_key_focus()
 
 
 ## 主菜单 / 暂停菜单。
@@ -481,14 +606,13 @@ func _rebuild() -> void:
 func _build_root() -> void:
 	if _title_mode:
 		_title.text = I18n.t("game_title")
-		_subtitle.text = I18n.t("game_subtitle")
 	else:
 		_title.text = I18n.t("paused")
-		_subtitle.text = I18n.t("paused_hint")
 
 	# 标题行（logo + 名称）只在 **ROOT** 页显示；进设置/存档页时换成页面名，
 	# 否则"深海魔塔"会一直挂着，玩家分不清自己在哪一层。
 	_set_title_row_visible(true)
+	_body.add_child(_make_ornament(_item_width()))
 
 	if _title_mode:
 		_button(I18n.t("menu_start"), _emit_new_game)
@@ -506,10 +630,12 @@ func _build_root() -> void:
 
 
 func _build_slots(loading: bool) -> void:
-	_title.text = "载 入 游 戏" if loading else "保 存 游 戏"
-	_subtitle.text = "选择一个存档槽"
+	_set_title_row_visible(false)
+	var w := _item_width() * 1.25
+	_page_header("载 入 游 戏" if loading else "保 存 游 戏", w)
 	_hint.text = "Esc 返回"
 
+	var inner := _make_card(w)
 	for i in range(_slots.size()):
 		var sl: Dictionary = _slots[i]
 		var exists := bool(sl.get("exists", false))
@@ -523,12 +649,14 @@ func _build_slots(loading: bool) -> void:
 
 		var slot_index := i
 		if loading:
-			_button(label, func() -> void: _emit_load(slot_index), not exists)
+			_button(label, func() -> void: _emit_load(slot_index), not exists,
+				ITEM_H, inner, w - 68.0 * _s)
 		else:
-			_button(label, func() -> void: _emit_save(slot_index))
+			_button(label, func() -> void: _emit_save(slot_index), false,
+				ITEM_H, inner, w - 68.0 * _s)
 
 	if loading and _slots.is_empty():
-		_body.add_child(UiKit.make_label("还没有任何存档",
+		inner.add_child(UiKit.make_label("还没有任何存档",
 			UiKit.fs(15, _s), MtPalette.DIM))
 
 
@@ -556,13 +684,14 @@ func _build_slots(loading: bool) -> void:
 ## - **喇叭和滑块对齐** —— 喇叭做成 42px 的方形按钮，与滑块同一行垂直居中
 func _build_settings() -> void:
 	_set_title_row_visible(false)
+	var w := _item_width() * 1.25
+	_page_header(I18n.t("menu_settings"), w)
 	_hint.text = I18n.t("menu_back")
 
-	# ★ 「设置」标题和下方横线都按用户要求删除 ——
-	#   进入设置页后直接就是选项，不再有标题块。
+	var inner := _make_card(w)
 
 	# ---------------- 语言 ----------------
-	_body.add_child(_combo_row(
+	inner.add_child(_combo_row(
 		I18n.t("set_language"),
 		I18n.lang_options().map(func(c: String) -> String: return I18n.lang_display(c)),
 		I18n.lang_options().find(I18n.lang()),
@@ -574,7 +703,7 @@ func _build_settings() -> void:
 				_rebuild()))
 
 	# ---------------- 窗口模式 ----------------
-	_body.add_child(_combo_row(
+	inner.add_child(_combo_row(
 		I18n.t("set_window_mode"),
 		[I18n.t("mode_windowed"), I18n.t("mode_fullscreen")],
 		1 if _fullscreen else 0,
@@ -583,7 +712,7 @@ func _build_settings() -> void:
 			window_mode_changed.emit(_fullscreen)))
 
 	# ---------------- 声音（一路）----------------
-	_body.add_child(_volume_row(
+	inner.add_child(_volume_row(
 		I18n.t("set_volume"),
 		_music_gain,
 		func(v: float) -> void:
@@ -1017,15 +1146,8 @@ func _build_codex() -> void:
 	_set_title_row_visible(false)
 	_hint.text = I18n.t("menu_back")
 
-	# 子页自己的标题
-	var head := UiKit.make_label(I18n.t("codex_title"),
-		UiKit.fs(26, _s), MtPalette.ACCENT)
-	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	head.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	head.custom_minimum_size = Vector2(_menu_item_width(), 44.0 * _s)
-	_body.add_child(head)
-	_body.add_child(UiKit.make_separator(
-		_menu_item_width(), MtPalette.BORDER))
+	# 子页自己的页眉（页名 + 装饰线）
+	_page_header(I18n.t("codex_title"), _codex_w())
 
 	if _codex.is_empty():
 		_body.add_child(UiKit.make_label("这个版本的 C++ 还没有图鉴接口",
@@ -1047,10 +1169,24 @@ func _build_codex() -> void:
 	var names := ["怪物", "道具", "升级"]
 	for i in range(names.size()):
 		var idx := i
-		var b := UiKit.make_button(names[i], Vector2(168.0 * _s, 56.0 * _s),
-			UiKit.fs(22, _s))
-		if idx == _codex_tab:
-			b.add_theme_color_override("font_color", MtPalette.ACCENT)
+		var b := Button.new()
+		b.text = names[i]
+		b.custom_minimum_size = Vector2(168.0 * _s, 56.0 * _s)
+		b.add_theme_font_size_override("font_size", UiKit.fs(22, _s))
+		b.focus_mode = Control.FOCUS_NONE
+		var on := idx == _codex_tab
+		b.add_theme_stylebox_override("normal", _pill(
+			Color(0.118, 0.329, 0.384, 0.96) if on
+			else Color(0.055, 0.145, 0.188, 0.72),
+			MtPalette.ACCENT if on else MtPalette.BORDER, 14.0, false))
+		b.add_theme_stylebox_override("hover", _pill(
+			Color(0.118, 0.329, 0.384, 0.96), MtPalette.ACCENT, 14.0, false))
+		b.add_theme_stylebox_override("pressed", _pill(
+			Color(0.063, 0.180, 0.224, 0.98), MtPalette.ACCENT, 14.0, false))
+		b.add_theme_color_override("font_color",
+			MtPalette.ACCENT if on else MtPalette.TEXT)
+		b.add_theme_color_override("font_hover_color", MtPalette.ACCENT)
+		b.add_theme_color_override("font_pressed_color", MtPalette.ACCENT)
 		b.pressed.connect(func() -> void:
 			_codex_tab = idx
 			_rebuild())
@@ -1312,6 +1448,24 @@ func _input(event: InputEvent) -> void:
 	if not visible:
 		return
 	var k := event as InputEventKey
+	if k != null and k.pressed and not k.echo:
+		if k.keycode == KEY_UP or k.keycode == KEY_W:
+			if not _key_buttons.is_empty():
+				_move_key_focus(-1)
+				get_viewport().set_input_as_handled()
+			return
+		if k.keycode == KEY_DOWN or k.keycode == KEY_S:
+			if not _key_buttons.is_empty():
+				_move_key_focus(1)
+				get_viewport().set_input_as_handled()
+			return
+		if k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER or k.keycode == KEY_SPACE:
+			if not _key_buttons.is_empty():
+				var focused := _key_buttons[posmod(_key_focus, _key_buttons.size())]
+				if is_instance_valid(focused) and not focused.disabled:
+					focused.emit_signal("pressed")
+					get_viewport().set_input_as_handled()
+			return
 	if k != null and k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
 		# Esc 的语义：子页 → 回主菜单；主菜单 → 收起（继续游戏）
 		if _page != Page.ROOT:

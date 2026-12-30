@@ -14,9 +14,10 @@ extends SceneTree
 ## 这是**表现层整体缩放**的开关（48 → 64 → 96），改尺寸时只改这一处。
 const TILE_SIZE_EXPECTED := 96
 
-## 可以被「捡起来」的格子类型（钥匙 7/8/9、药水宝石金币 10~14、大剑大盾 18/19）。
+## 可以被「捡起来」的格子类型（钥匙 7/8/9、药水宝石金币 10~14、大剑大盾 18/19、
+## 新上地图的书页装备/道具 23..28）。
 ## 门（4/5/6）不算：踩上去只是开门，人不会停在门口。
-const LOOT_TYPES := [7, 8, 9, 10, 11, 12, 13, 14, 18, 19]
+const LOOT_TYPES := [7, 8, 9, 10, 11, 12, 13, 14, 18, 19, 23, 24, 25, 26, 27, 28, 29, 30]
 
 ## 背包道具 id（与 docs/BAG_SPEC.md 一致）
 const ITEM_POTION_RED := 1
@@ -26,6 +27,11 @@ const ITEM_GEM_ATK := 4
 const ITEM_GEM_DEF := 5
 const ITEM_SWORD := 6
 const ITEM_SHIELD := 7
+const ITEM_BOMB := 8
+const ITEM_REVIVE := 9
+const ITEM_SCROLL_TP := 10
+const ITEM_DAGGER := 16
+const ITEM_SPEAR := 17
 
 var _pass := 0
 var _fail := 0
@@ -567,6 +573,22 @@ func _tile_to_item(tile_type: int) -> int:
 			return ITEM_SWORD
 		19:
 			return ITEM_SHIELD
+		23:
+			return ITEM_DAGGER
+		24:
+			return ITEM_SPEAR
+		25:
+			return ITEM_ELIXIR
+		26:
+			return ITEM_BOMB
+		27:
+			return ITEM_REVIVE
+		28:
+			return ITEM_SCROLL_TP
+		29:
+			return ITEM_GEM_ATK
+		30:
+			return ITEM_GEM_DEF
 	return 0
 
 
@@ -600,6 +622,14 @@ func _test_pickup() -> void:
 		[14, "金币", "gold"],
 		[18, "大剑", "sword"],
 		[19, "大盾", "shield"],
+		[23, "淬毒短匕", "dagger"],
+		[24, "骨刺长矛", "spear"],
+		[25, "深海灵药", "elixir"],
+		[26, "深海炸弹", "bomb"],
+		[27, "潮汐之心", "revive"],
+		[28, "回城卷轴", "scroll_tp"],
+		[29, "攻击宝珠", "gem_red"],
+		[30, "防御宝珠", "gem_blue"],
 	]
 	for spec in specs:
 		# 大剑/大盾等高级奖励放在"宝库"里（门后），需要在有钥匙的楼层才能拿到。

@@ -33,6 +33,14 @@ const AudioManager = preload("res://scripts/core/audio_manager.gd")
 ## 时长期望（秒）。来自 tools/art/make_audio.py 的曲式结构，
 ## 改了曲子必须同步改这里 —— 这正是「时长是设计的一部分」的意思。
 const EXPECT_DUR := {
+	"bgm_title": 32.00,
+	"bgm_shop": 22.857,
+	"bgm_battle": 15.00,
+	"bgm_coral": 36.00,
+	"bgm_wreck": 32.00,
+	"bgm_rift": 30.00,
+	"bgm_whale": 40.00,
+	"bgm_throne": 32.00,
 	"bgm_tower": 58.18,
 	"bgm_boss": 20.87,
 	"bgm_victory": 14.00,
@@ -53,7 +61,7 @@ const EXPECT_DUR := {
 	"sfx_combat_lose": 0.34,
 }
 
-const LOOP_BGM := ["tower", "boss"]
+const LOOP_BGM := ["title", "tower", "coral", "wreck", "rift", "whale", "throne", "battle", "shop", "boss"]
 const ONESHOT_BGM := ["victory", "gameover"]
 
 ## 电平门槛。
@@ -152,7 +160,7 @@ func _audit() -> void:
 	var r: Dictionary = am.audit()
 	var ok: Array = r.get("ok", [])
 	var missing: Array = r.get("missing", [])
-	_check(missing.is_empty(), "18 个音频资源全部可载入（缺 %d 个：%s）"
+	_check(missing.is_empty(), "26 个音频资源全部可载入（缺 %d 个：%s）"
 		% [missing.size(), str(missing)])
 	_check(ok.size() == EXPECT_DUR.size(),
 		"载入成功的资源数 == %d（实际 %d）" % [EXPECT_DUR.size(), ok.size()])
@@ -310,10 +318,16 @@ func _playback() -> void:
 	_check(p2 >= p1 - 0.05,
 		"重复播同一首不重置位置（%.3f 不该小于 %.3f）" % [p2, p1])
 
-	# 换层逻辑：没有 BOSS 的关用 tower，有 BOSS 的关用 boss
-	_check(am.bgm_for_floor(1) == "tower", "无 BOSS 的关用 tower")
-	_check(am.bgm_for_floor(58) == "tower", "无 BOSS 的关用 tower（末层也不特殊）")
-	_check(am.bgm_for_floor(5, true) == "boss", "有 BOSS 的关用 boss")
+	# 探索按章分主题；显式传 has_boss=true 时仍可直接选 Boss 曲。
+	_check(am.bgm_for_floor(1) == "tower", "第一章探索曲 = tower")
+	_check(am.bgm_for_floor(6) == "coral", "第二章探索曲 = coral")
+	_check(am.bgm_for_floor(16) == "wreck", "第三章探索曲 = wreck")
+	_check(am.bgm_for_floor(28) == "rift", "第四章探索曲 = rift")
+	_check(am.bgm_for_floor(43) == "whale", "第五章探索曲 = whale")
+	_check(am.bgm_for_floor(58) == "throne", "第六章/末章探索曲 = throne（不是 tower）")
+	_check(am.bgm_for_floor(5, true) == "boss", "Boss 战可切 boss")
+	_check(am.explore_bgm_for_chapter(2) == "coral" and am.explore_bgm_for_chapter(6) == "throne",
+		"主流程按 C++ 章节号选探索主题")
 
 
 func _sfx_playback() -> void:
@@ -440,6 +454,12 @@ func _wiring() -> void:
 		% [WIRED_SFX.size(), str(miss)])
 
 	_check(src.contains("_sync_bgm()"), "main.gd 有 _sync_bgm()（换层切曲）")
+	_check(src.contains('play_bgm("title"'), "main.gd 标题画面切 title 曲")
+	_check(src.contains('play_bgm("shop"'), "main.gd 商店打开切 shop 曲")
+	_check(src.contains('"boss" if _combat_is_boss else "battle"'), "main.gd 交战按 Boss/普通怪切 boss/battle")
+	_check(src.contains("explore_bgm_for_chapter(chapter)"), "main.gd 探索按章节切六章主题")
+	_check(src.contains("_combat_music_active = true") and src.contains("_combat_music_active = false"),
+		"main.gd 开战进战斗曲、结束释放回探索曲")
 	_check(src.contains('play_bgm("victory"'), "main.gd 结局切 victory 曲")
 	_check(src.contains('play_bgm("gameover"'), "main.gd 结局切 gameover 曲")
 	_check(src.contains("AudioManager.new()"), "main.gd 创建了 AudioManager")
@@ -459,7 +479,8 @@ func _wiring() -> void:
 ## 哪天协程又被悄悄丢了，这个数字会先塌下来。
 ##
 ## 抬高它的动作本身就是一次「我确实加了断言」的确认。
-const MIN_ASSERTIONS := 223
+## 新增 8 首配乐后 PCM + 循环 + 映射 + 接线断言增加；当前实测 329 条。
+const MIN_ASSERTIONS := 329
 
 func _wait(sec: float) -> void:
 	await create_timer(sec).timeout

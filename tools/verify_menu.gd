@@ -82,7 +82,8 @@ func _run() -> void:
 	var keys: Array = codex.get("keys", [])
 	var tiles: Array = codex.get("tiles", [])
 	_ok(mobs.size() == 82, "图鉴怪物 82 条（58 杂兵 + 24 BOSS，实际 %d）" % mobs.size())
-	_ok(items.size() == 15, "图鉴道具 15 条（实际 %d）" % items.size())
+	# 新增地图/商店可获得的淬毒短匕、骨刺长矛后，道具表 15 → 17 条。
+	_ok(items.size() == 17, "图鉴道具 17 条（实际 %d）" % items.size())
 	_ok(books.size() == 12, "图鉴书页物件 12 条（实际 %d）" % books.size())
 	_ok(grades.size() == 6, "图鉴品级 6 档（实际 %d）" % grades.size())
 	_ok(keys.size() == 3, "图鉴钥匙 3 种（实际 %d）" % keys.size())
@@ -159,8 +160,9 @@ func _run() -> void:
 			and String(green_mat.get("sprite", "")) == "gem_up_green"
 			and String(green_mat.get("target_grade_name", "")) == "绿",
 		"绿色升阶材料是淬潮石（gem_up_green）")
-	_ok(int(green_mat.get("shop_price", -1)) == 45,
-		"淬潮石商店价 45（实际 %d）" % int(green_mat.get("shop_price", -1)))
+	# 经济调整：升阶材料作为后期金币出口整体提价（淬潮石 45 → 60）。
+	_ok(int(green_mat.get("shop_price", -1)) == 60,
+		"淬潮石商店价 60（实际 %d）" % int(green_mat.get("shop_price", -1)))
 	_ok(int(green_mat.get("drop_kill_every", -1)) == 3,
 		"淬潮石每 3 次击杀掉落（实际 %d）" % int(green_mat.get("drop_kill_every", -1)))
 	_ok((green_mat.get("targets", []) as Array).size() == 4,

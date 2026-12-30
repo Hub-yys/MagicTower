@@ -32,6 +32,7 @@ import wave
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import synth_core as S
 from synth_core import Buf, RATE, chord, glide, hz, hzs, noise, tone
+from make_music import TRACKS as MORE_BGM
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), "assets", "audio")
@@ -451,8 +452,10 @@ def main():
     t_all = time.time()
     rows = []
 
-    for name, fn in [("bgm_tower", build_tower), ("bgm_boss", build_boss),
-                     ("bgm_victory", build_victory), ("bgm_gameover", build_gameover)]:
+    all_bgm = [("bgm_tower", build_tower), ("bgm_boss", build_boss),
+               ("bgm_victory", build_victory), ("bgm_gameover", build_gameover)]
+    all_bgm.extend(MORE_BGM)
+    for name, fn in all_bgm:
         t = time.time()
         (size, peak, rms), dur = fn(os.path.join(OUT, name + ".wav"))
         real_dur, n = wav_info(os.path.join(OUT, name + ".wav"))

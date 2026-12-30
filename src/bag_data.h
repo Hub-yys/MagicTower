@@ -41,7 +41,9 @@ enum ItemId {
 	ITEM_UP_PURPLE = 13, // 深渊紫晶 → 升到紫
 	ITEM_UP_GOLD = 14,   // 鎏金珊瑚 → 升到金
 	ITEM_UP_RED = 15,    // 炽血珊瑚 → 升到红
-	ITEM_MAX = 16
+	ITEM_DAGGER = 16,    // 淬毒短匕（书页开火件；可在商店买 / 地图拾取）
+	ITEM_SPEAR = 17,     // 骨刺长矛（书页开火件；可在商店买 / 地图拾取）
+	ITEM_MAX = 18
 };
 
 // 背包容量（格）与同类堆叠上限（件）
@@ -113,6 +115,9 @@ inline const std::array<ItemDef, ITEM_MAX> &item_table() {
 			{ "深渊紫晶", "gem_up_purple", "升阶材料：把一件武器或防具升到紫色品级", false, false, false },
 			{ "鎏金珊瑚", "gem_up_gold", "升阶材料：把一件武器或防具升到金色品级", false, false, false },
 			{ "炽血珊瑚", "gem_up_red", "升阶材料：把一件武器或防具升到红色品级", false, false, false },
+			// 书页新增的两件占格武器：原先没有背包 ItemId，无法购买 / 地图拾取。
+			{ "淬毒短匕", "dagger", "占 1×2。摆上书页后每 2 回合触发：追加 15 点伤害，随品级成长", true, true, false },
+			{ "骨刺长矛", "spear", "占 1×3。摆上书页后每 4 回合触发：追加 35 点伤害，自带破防，随品级成长", true, true, false },
 	} };
 	return table;
 }
@@ -197,6 +202,22 @@ inline int tile_to_item_id(int tile_type) {
 			return ITEM_SWORD;
 		case TILE_SHIELD:
 			return ITEM_SHIELD;
+		case TILE_DAGGER:
+			return ITEM_DAGGER;
+		case TILE_SPEAR:
+			return ITEM_SPEAR;
+		case TILE_ELIXIR:
+			return ITEM_ELIXIR;
+		case TILE_BOMB:
+			return ITEM_BOMB;
+		case TILE_REVIVE:
+			return ITEM_REVIVE;
+		case TILE_SCROLL_TP:
+			return ITEM_SCROLL_TP;
+		case TILE_ORB_ATK:
+			return ITEM_GEM_ATK;
+		case TILE_ORB_DEF:
+			return ITEM_GEM_DEF;
 		default:
 			return ITEM_NONE;
 	}
@@ -236,6 +257,16 @@ inline int shop_pool_item_id(int pool_index) {
 			return ITEM_UP_GOLD; // 鎏金珊瑚
 		case 18:
 			return ITEM_UP_RED; // 炽血珊瑚
+		case 19:
+			return ITEM_DAGGER; // 淬毒短匕
+		case 20:
+			return ITEM_SPEAR; // 骨刺长矛
+		case 21:
+			return ITEM_BOMB; // 深海炸弹
+		case 22:
+			return ITEM_REVIVE; // 潮汐之心
+		case 23:
+			return ITEM_SCROLL_TP; // 回城卷轴
 		default:
 			// 6/7/8 钥匙、12 深海珍珠、13 塔灵祝福 -> 即时类
 			return ITEM_NONE;

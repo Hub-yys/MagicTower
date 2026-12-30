@@ -15,6 +15,15 @@ var _active: Array = []
 var _hp_bar: Control = null
 var _hp_fill: ColorRect = null
 var _hp_name: Label = null
+## 连击飘字聚合：同一目标在很短时间内连续受伤，只更新同一个数字，
+## 避免倍速战斗下十几个 "-13" 叠在角色身上。敌方受伤=琥珀色，玩家受伤=红色并带 HP 前缀。
+const DMG_ACC_WINDOW := 0.26
+var _enemy_dmg_label: Label = null
+var _enemy_dmg_total := 0
+var _enemy_dmg_t := 0.0
+var _player_dmg_label: Label = null
+var _player_dmg_total := 0
+var _player_dmg_t := 0.0
 
 
 func _ready() -> void:
@@ -80,9 +89,9 @@ func _build_hp_bar() -> void:
 
 ## 在指定像素位置弹出飘字。
 ## opts: {color, font_size, rise, dur, outline, shake}
-func popup(text: String, pos: Vector2, opts: Dictionary = {}) -> void:
+func popup(text: String, pos: Vector2, opts: Dictionary = {}) -> Label:
 	if text.strip_edges().is_empty():
-		return
+		return null
 
 	var color: Color = opts.get("color", MtPalette.TEXT)
 	var font_size: int = int(opts.get("font_size", 20))
@@ -123,19 +132,64 @@ func popup(text: String, pos: Vector2, opts: Dictionary = {}) -> void:
 	t.chain().tween_property(lbl, "modulate:a", 0.0, 0.30) \
 		.set_delay(maxf(0.0, dur - 0.40))
 	t.chain().tween_callback(_retire.bind(lbl))
+	return lbl
 
 
-## 战斗伤害飘字（我方掉血，红色）。
-func damage_number(amount: int, pos: Vector2) -> void:
+## 敌人受伤飘字：琥珀色，和玩家掉血区分；短时间连续命中聚合为它们的和。
+func damage_number(amount: int, pos: Vector2) -> Label:
 	if amount <= 0:
-		return
-	popup("-%d" % amount, pos, {
-		"color": MtPalette.DANGER,
-		"font_size": 26,
-		"rise": 52.0,
-		"dur": 0.95,
-		"wobble": true,
+		return null
+	var now := float(Time.get_ticks_msec()) / 1000.0
+	if is_instance_valid(_enemy_dmg_label) and now - _enemy_dmg_t <= DMG_ACC_WINDOW \
+			and not _enemy_dmg_label.is_queued_for_deletion():
+		_enemy_dmg_total += amount
+		_enemy_dmg_label.text = "-%d" % _enemy_dmg_total
+		_enemy_dmg_t = now
+		return _enemy_dmg_label
+	_enemy_dmg_total = amount
+	_enemy_dmg_t = now
+	# 放在怪物血条（中心上方 38px）的上方，不再和血条名称/数字叠在同一行。
+	_enemy_dmg_label = popup("-%d" % amount, pos + Vector2(26, -66), {
+		"color": MtPalette.ATK_COLOR,
+		"font_size": 24,
+		"rise": 34.0,
+		"dur": 0.66,
 	})
+	return _enemy_dmg_label
+
+
+## 玩家受伤飘字：红色 "HP -X"，固定在人物左侧，不与怪物头顶的伤害叠在一起。
+func player_damage_number(amount: int, pos: Vector2) -> Label:
+	if amount <= 0:
+		return null
+	var now := float(Time.get_ticks_msec()) / 1000.0
+	if is_instance_valid(_player_dmg_label) and now - _player_dmg_t <= DMG_ACC_WINDOW \
+			and not _player_dmg_label.is_queued_for_deletion():
+		_player_dmg_total += amount
+		_player_dmg_label.text = "HP -%d" % _player_dmg_total
+		_player_dmg_t = now
+		return _player_dmg_label
+	_player_dmg_total = amount
+	_player_dmg_t = now
+	_player_dmg_label = popup("HP -%d" % amount, pos + Vector2(-62, -20), {
+		"color": MtPalette.DANGER,
+		"font_size": 22,
+		"rise": 30.0,
+		"dur": 0.62,
+	})
+	return _player_dmg_label
+
+
+## 战斗分出胜负时清掉残留伤害数字，为经验/金币腾出位置。
+func clear_damage_numbers() -> void:
+	for lbl in [_enemy_dmg_label, _player_dmg_label]:
+		if is_instance_valid(lbl):
+			_active.erase(lbl)
+			lbl.queue_free()
+	_enemy_dmg_label = null
+	_player_dmg_label = null
+	_enemy_dmg_total = 0
+	_player_dmg_total = 0
 
 
 ## 获得经验/金币（绿色/金色）。
@@ -198,6 +252,10 @@ func clear_all() -> void:
 		if is_instance_valid(lbl):
 			lbl.queue_free()
 	_active.clear()
+	_enemy_dmg_label = null
+	_player_dmg_label = null
+	_enemy_dmg_total = 0
+	_player_dmg_total = 0
 	set_process(false)
 
 

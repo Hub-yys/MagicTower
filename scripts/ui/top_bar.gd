@@ -1,4 +1,5 @@
 extends Control
+signal speed_cycle_requested
 
 ## TopBar —— 顶部区域：标题 + 楼层胶囊 + 操作提示。
 ##
@@ -30,6 +31,7 @@ var _lbl_title: Label
 var _lbl_sub: Label
 var _lbl_floor: Label
 var _lbl_hint: Label
+var _speed_btn: Button
 var _floor_box: Control
 var _sep: ColorRect
 
@@ -62,6 +64,7 @@ func _rebuild() -> void:
 	_lbl_sub = null
 	_lbl_floor = null
 	_lbl_hint = null
+	_speed_btn = null
 	_floor_box = null
 	_sep = null
 	_build()
@@ -111,16 +114,37 @@ func _build() -> void:
 	_floor_box.add_child(_lbl_floor)
 
 	# ---- 操作提示（右）
-	_lbl_hint = UiKit.make_label("方向键/WASD 移动    回车 交互    Esc 关闭", fs_sub, MtPalette.DIM)
+	# 操作提示是玩家开局唯一会读的说明：字号比装饰性副标题大一级，颜色更亮，
+	# 并允许三行；内容区分左键查看、右键寻路/自动战斗/合成、倍速与书页操作。
+	var fs_hint: int = maxi(12, int(round(h * 0.158)))
+	_lbl_hint = UiKit.make_label("", fs_hint, Color(MtPalette.TEXT.r, MtPalette.TEXT.g, MtPalette.TEXT.b, 0.82))
 	_lbl_hint.anchor_left = 1.0
 	_lbl_hint.anchor_right = 1.0
-	_lbl_hint.offset_left = -(pad + w * 0.22)
+	_lbl_hint.offset_left = -(pad + w * 0.30)
 	_lbl_hint.offset_right = -pad
-	_lbl_hint.offset_top = h * Y_HINT
-	_lbl_hint.offset_bottom = h * (Y_HINT + 0.34)
+	_lbl_hint.offset_top = h * 0.12
+	_lbl_hint.offset_bottom = h * 0.93
 	_lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_lbl_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_hint.add_theme_constant_override("line_spacing", maxi(1, int(round(h * 0.025))))
 	add_child(_lbl_hint)
+	set_hint("移动  WASD/方向键 · 交互  Enter · 左键  查看怪物/道具详情\n右键  空地寻路 / 怪物自动战斗 / 道具合成升阶\nT  战斗倍速 · R  旋转书页 · B  整理书页")
+
+	# 战斗倍速按钮：常驻顶栏，点击循环 1×→2×→3×；T 键等效。
+	var btn_h: float = maxf(26.0, h * 0.42)
+	var btn_w: float = maxf(118.0, h * 1.72)
+	_speed_btn = UiKit.make_button("战斗 ×1", Vector2(btn_w, btn_h), maxi(12, int(round(h * 0.155))))
+	_speed_btn.focus_mode = Control.FOCUS_NONE
+	_speed_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	_speed_btn.anchor_left = 0.5
+	_speed_btn.anchor_right = 0.5
+	_speed_btn.offset_left = box_w * 0.5 + 22.0
+	_speed_btn.offset_right = _speed_btn.offset_left + btn_w
+	_speed_btn.offset_top = (h - btn_h) * 0.5
+	_speed_btn.offset_bottom = _speed_btn.offset_top + btn_h
+	_speed_btn.tooltip_text = "切换战斗倍速（T）"
+	_speed_btn.pressed.connect(func() -> void: speed_cycle_requested.emit())
+	add_child(_speed_btn)
 
 	# ---- 底部分隔线（通栏）
 	_sep = ColorRect.new()
@@ -150,3 +174,11 @@ func set_level_label(label: String) -> void:
 func set_hint(text: String) -> void:
 	if _lbl_hint != null:
 		_lbl_hint.text = text
+
+
+func set_combat_speed_text(text: String, boosted: bool) -> void:
+	if _speed_btn == null:
+		return
+	_speed_btn.text = text
+	_speed_btn.add_theme_color_override("font_color", MtPalette.GOLD if boosted else MtPalette.TEXT)
+	_speed_btn.add_theme_color_override("font_hover_color", MtPalette.GOLD if boosted else MtPalette.ACCENT)

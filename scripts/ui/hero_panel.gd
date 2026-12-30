@@ -294,6 +294,46 @@ func _add_row(parent: Control, tag_text: String, y: float, row_h: float,
 
 # ================================================================ 对外接口
 
+## 千分位分组（金币等需要精确保留的数）。
+func _group_int(n: int) -> String:
+	var s := str(absi(n))
+	var out := s
+	var i := s.length() - 3
+	while i > 0:
+		out = out.substr(0, i) + "," + out.substr(i)
+		i -= 3
+	return ("-" if n < 0 else "") + out
+
+
+## 面板紧凑数字：1 万以下用千分位；1 万以上缩成「x.xx万」/「x.xx亿」，
+## 避免后期 HP/攻防变成一长串难读的数字。浮点只用于显示，不参与任何规则。
+func _compact_int(n: int) -> String:
+	var a := absi(n)
+	var sign_txt := "-" if n < 0 else ""
+	if a >= 100000000:
+		var yi := float(a) / 100000000.0
+		var sy := "%.2f" % yi
+		while sy.ends_with("0"):
+			sy = sy.substr(0, sy.length() - 1)
+		if sy.ends_with("."):
+			sy = sy.substr(0, sy.length() - 1)
+		return sign_txt + sy + "亿"
+	if a >= 10000:
+		var wan := float(a) / 10000.0
+		var sw := "%.2f" % wan
+		while sw.ends_with("0"):
+			sw = sw.substr(0, sw.length() - 1)
+		if sw.ends_with("."):
+			sw = sw.substr(0, sw.length() - 1)
+		return sign_txt + sw + "万"
+	return _group_int(n)
+
+
+## 供测试与 HUD 共用的生命文本（避免测试另写一份格式）。
+func hp_text(hp: int, max_hp: int) -> String:
+	return "%s / %s" % [_compact_int(hp), _compact_int(max_hp)]
+
+
 ## 用契约 §4 的 stats 字典刷新。
 func update_stats(st: Dictionary) -> void:
 	if _rows.is_empty():
@@ -302,7 +342,7 @@ func update_stats(st: Dictionary) -> void:
 	var hp := int(st.get("hp", 0))
 	var max_hp := maxi(1, int(st.get("max_hp", 1)))
 	if _rows.has("hp"):
-		(_rows["hp"] as Label).text = "%d / %d" % [hp, max_hp]
+		(_rows["hp"] as Label).text = hp_text(hp, max_hp)
 		(_rows["hp"] as Label).add_theme_color_override("font_color",
 			MtPalette.hp_color(float(hp) / float(max_hp)))
 	if _bar_hp != null:
@@ -313,11 +353,11 @@ func update_stats(st: Dictionary) -> void:
 			sb.bg_color = MtPalette.hp_color(float(hp) / float(max_hp))
 
 	if _rows.has("atk"):
-		(_rows["atk"] as Label).text = str(int(st.get("atk", 0)))
+		(_rows["atk"] as Label).text = _compact_int(int(st.get("atk", 0)))
 	if _rows.has("def"):
-		(_rows["def"] as Label).text = str(int(st.get("def", 0)))
+		(_rows["def"] as Label).text = _compact_int(int(st.get("def", 0)))
 	if _rows.has("gold"):
-		(_rows["gold"] as Label).text = str(int(st.get("gold", 0)))
+		(_rows["gold"] as Label).text = _group_int(int(st.get("gold", 0)))
 	if _rows.has("key"):
 		(_rows["key"] as Label).text = "黄 %d   蓝 %d   红 %d" % [
 			int(st.get("key_yellow", 0)),

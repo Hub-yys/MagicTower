@@ -110,11 +110,28 @@ func _run() -> void:
 	var mid_cell: Vector2i = api.get_player_pos()
 	_assert(mid_cell == stand, "需求1d 挥剑过程中玩家站在原地 (%s)" % mid_cell)
 
-	# 等待整场战斗打完
+	# 等待整场战斗打完，同时逐次采样左栏血条：实时战斗必须逐击更新，
+	# 不能整场结束才从 _apply_stats(fin) 一次性结算。
 	var guard := 0
-	while main._busy and guard < 120:
+	var live_seen: Dictionary = {}
+	var live_mismatch := 0
+	var live_samples := 0
+	var saw_battle_bgm := false
+	while main._busy and guard < 2500:
 		guard += 1
-		await _wait(0.1)
+		var hp_lbl: Label = main._hero._rows.get("hp", null)
+		var shown_hp := -1
+		if hp_lbl != null:
+			shown_hp = int(hp_lbl.text.split("/")[0].strip_edges())
+		var engine_hp := int(api.get_stats().hp)
+		live_samples += 1
+		if shown_hp == engine_hp:
+			live_seen[shown_hp] = true
+		else:
+			live_mismatch += 1
+		if String(main._audio.current_bgm()) == "battle":
+			saw_battle_bgm = true
+		await _wait(0.04)
 	await _wait(0.4)
 
 	var after_cell: Vector2i = api.get_player_pos()
@@ -126,6 +143,21 @@ func _run() -> void:
 	_assert(t_after == 0, "需求1e 怪物被砍死、格子已清空")
 	_assert(after_cell == mon, "需求1f 砍死后才走进怪物格 (%s)" % after_cell)
 	_assert(hp_after < hp_before, "需求1g 战斗有损血 (%d->%d)" % [hp_before, hp_after])
+	var mids: Array = []
+	for seen_v in live_seen.keys():
+		if int(seen_v) < hp_before and int(seen_v) > hp_after:
+			mids.append(int(seen_v))
+	mids.sort()
+	mids.reverse()
+	print("   战斗中采样: ", live_samples, " 次, 显示过的 HP=", live_seen.keys(),
+		" 中间值=", mids, " 不一致=", live_mismatch)
+	_assert(live_mismatch == 0, "需求1h 战斗每一帧采样：左栏 HP 数值与引擎实时 HP 一致")
+	_assert(mids.size() >= 1, "需求1i 整场结束前血条已显示过中间血量（逐击掉血，不是最终才跳）")
+	var final_lbl: Label = main._hero._rows.get("hp", null)
+	_assert(final_lbl != null and final_lbl.text == main._hero.hp_text(hp_after, int(api.get_stats().max_hp)),
+		"需求1j 战斗结束后左栏 HP 停在最终值")
+	_assert(saw_battle_bgm, "音乐 1 普通怪实时交战期间实际切到 battle 曲")
+	_assert(String(main._audio.current_bgm()) == "tower", "音乐 2 战斗结束回到第一章探索曲 tower")
 
 	# ============ 需求 2：挥剑是"持续砍"而不是一次撞 ============
 	# 直接验证 C++ 的逐回合接口：多刀、每刀都掉血
