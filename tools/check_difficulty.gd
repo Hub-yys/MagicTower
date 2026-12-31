@@ -189,7 +189,11 @@ func _made_progress(t: int) -> bool:
 	if t >= 4 and t <= 6:
 		return false
 	# 进背包类格子踩完应变空；还在 = 背包满或被保留 ⇒ 没进展，标掉防死循环。
-	if t in [10, 11, 12, 13, 18, 19]:
+	if t in [10, 11, 12, 13, 18, 19, 23, 24, 25, 26, 27, 28, 29, 30]:
+		return false
+	# 六章机关：开关/动态通路踩上去不会变成空地，但已经完成「触发」这一步；
+	# 不再重复选它为目标（BFS 仍可把可通行格当路穿过）。骨碑踩完变空地不在此列。
+	if t >= 31 and t <= 37:
 		return false
 	return true
 

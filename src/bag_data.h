@@ -42,8 +42,25 @@ enum ItemId {
 	ITEM_UP_GOLD = 14,   // 鎏金珊瑚 → 升到金
 	ITEM_UP_RED = 15,    // 炽血珊瑚 → 升到红
 	ITEM_DAGGER = 16,    // 淬毒短匕（书页开火件；可在商店买 / 地图拾取）
-	ITEM_SPEAR = 17,     // 骨刺长矛（书页开火件；可在商店买 / 地图拾取）
-	ITEM_MAX = 18
+	ITEM_SPEAR = 17,     // 骨刺三叉戟（书页开火件；可在商店买 / 地图拾取）
+	// ---- 2.0 Phase 2：扩充武器大类（18..32）+ Cost 扩容珠（33）----
+	ITEM_SWORD_FROST = 18,     // 霜月细剑（剑系）
+	ITEM_SWORD_ABYSS = 19,     // 深渊巨剑（剑系）
+	ITEM_STAFF_ARCANE = 20,    // 海光法杖（法杖系）
+	ITEM_STAFF_STORM = 21,     // 雷鳗魔杖（法杖系）
+	ITEM_STAFF_VORTEX = 22,    // 漩涡权杖（法杖系）
+	ITEM_ROD_CORAL = 23,       // 珊瑚长棍（盘龙棍系）
+	ITEM_ROD_DRAGON = 24,      // 盘龙定海棍（盘龙棍系）
+	ITEM_ROD_WHALE = 25,       // 双节鲸骨棍（盘龙棍系）
+	ITEM_DAGGER_BOOMERANG = 26,// 锯齿回旋镖（飞刀系）
+	ITEM_DAGGER_KUNAI = 27,    // 影鳞苦无（飞刀系）
+	ITEM_CANNON_HAND = 28,     // 舰载手炮（火炮系）
+	ITEM_CANNON_MORTAR = 29,   // 迫击海雷筒（火炮系）
+	ITEM_CANNON_FLAK = 30,     // 霰弹火铳（火炮系）
+	ITEM_GUN_FLINT = 31,       // 深海燧发枪（枪系）
+	ITEM_GUN_BUBBLE = 32,      // 连发气泡机枪（枪系）
+	ITEM_COST_PEARL = 33,      // 海魂扩容珠（永久武器 Cost 上限 +1）
+	ITEM_MAX = 34
 };
 
 // 背包容量（格）与同类堆叠上限（件）
@@ -116,8 +133,25 @@ inline const std::array<ItemDef, ITEM_MAX> &item_table() {
 			{ "鎏金珊瑚", "gem_up_gold", "升阶材料：把一件武器或防具升到金色品级", false, false, false },
 			{ "炽血珊瑚", "gem_up_red", "升阶材料：把一件武器或防具升到红色品级", false, false, false },
 			// 书页新增的两件占格武器：原先没有背包 ItemId，无法购买 / 地图拾取。
-			{ "淬毒短匕", "dagger", "占 1×2。摆上书页后每 2 回合触发：追加 15 点伤害，随品级成长", true, true, false },
-			{ "骨刺长矛", "spear", "占 1×3。摆上书页后每 4 回合触发：追加 35 点伤害，自带破防，随品级成长", true, true, false },
+			{ "淬毒短匕", "dagger", "飞刀系 · Cost 1 · 占 1×2。高频极速投掷飞刀，随品级成长", true, true, false },
+			{ "骨刺三叉戟", "spear", "枪系 · Cost 3 · 占 1×3。超长高速穿刺长枪，天生无视防御", true, true, false },
+			// ---- 2.0 Phase 2 扩充武器库（18..32）+ 海魂扩容珠（33）----
+			{ "霜月细剑", "sword_frost", "剑系 · Cost 2 · 占 1×2。极速寒气突刺剑光，命中减速敌人", true, true, false },
+			{ "深渊巨剑", "sword_abyss", "剑系 · Cost 4 · 占 2×3。超宽重劈巨浪剑气，高伤强击退破甲", true, true, false },
+			{ "海光法杖", "staff_arcane", "法杖系 · Cost 2 · 占 1×3。发射自动追踪海光奥术球", true, true, false },
+			{ "雷鳗魔杖", "staff_storm", "法杖系 · Cost 3 · 占 1×2。发射落雷电球，命中弹射 3 名敌人", true, true, false },
+			{ "漩涡权杖", "staff_vortex", "法杖系 · Cost 4 · 占 2×2。释放持续聚怪水涡法阵，范围伤害", true, true, false },
+			{ "珊瑚长棍", "rod_coral", "盘龙棍系 · Cost 2 · 占 1×3。360° 护身横扫气环，震退近身怪", true, true, false },
+			{ "盘龙定海棍", "rod_dragon", "盘龙棍系 · Cost 4 · 占 1×4。大范围盘龙旋舞光轮，可格挡击碎敌方弹幕", true, true, false },
+			{ "双节鲸骨棍", "rod_whale", "盘龙棍系 · Cost 2 · 占 1×2。超高频近中程双连震击", true, true, false },
+			{ "锯齿回旋镖", "dagger_boomerang", "飞刀系 · Cost 3 · 占 2×2。直线穿透后折返归位，双向二段伤害", true, true, false },
+			{ "影鳞苦无", "dagger_kunai", "飞刀系 · Cost 2 · 占 1×1。仅占 1 格边角，一次扇形齐射 3 枚苦无", true, true, false },
+			{ "舰载手炮", "cannon_hand", "火炮系 · Cost 3 · 占 2×2。高速爆裂炮弹，命中炸开圆形 AOE", true, true, false },
+			{ "迫击海雷筒", "cannon_mortar", "火炮系 · Cost 4 · 占 2×3。越障抛物线重炮，落地超大范围爆破", true, true, false },
+			{ "霰弹火铳", "cannon_flak", "火炮系 · Cost 2 · 占 2×1。近中距 5 发锥形霰弹齐轰，超高击退", true, true, false },
+			{ "深海燧发枪", "gun_flint", "枪系 · Cost 2 · 占 2×1。极速精准狙击直弹，超远射程高爆穿甲", true, true, false },
+			{ "连发气泡机枪", "gun_bubble", "枪系 · Cost 3 · 占 2×2。高频倾泻高压水泡连射弹雨", true, true, false },
+			{ "海魂扩容珠", "cost_pearl", "珍稀圣珠：使用后永久提升书页武器 Cost 上限 +1", true, true, false },
 	} };
 	return table;
 }
@@ -267,6 +301,38 @@ inline int shop_pool_item_id(int pool_index) {
 			return ITEM_REVIVE; // 潮汐之心
 		case 23:
 			return ITEM_SCROLL_TP; // 回城卷轴
+		case 24:
+			return ITEM_SWORD_FROST;
+		case 25:
+			return ITEM_SWORD_ABYSS;
+		case 26:
+			return ITEM_STAFF_ARCANE;
+		case 27:
+			return ITEM_STAFF_STORM;
+		case 28:
+			return ITEM_STAFF_VORTEX;
+		case 29:
+			return ITEM_ROD_CORAL;
+		case 30:
+			return ITEM_ROD_DRAGON;
+		case 31:
+			return ITEM_ROD_WHALE;
+		case 32:
+			return ITEM_DAGGER_BOOMERANG;
+		case 33:
+			return ITEM_DAGGER_KUNAI;
+		case 34:
+			return ITEM_CANNON_HAND;
+		case 35:
+			return ITEM_CANNON_MORTAR;
+		case 36:
+			return ITEM_CANNON_FLAK;
+		case 37:
+			return ITEM_GUN_FLINT;
+		case 38:
+			return ITEM_GUN_BUBBLE;
+		case 39:
+			return ITEM_COST_PEARL;
 		default:
 			// 6/7/8 钥匙、12 深海珍珠、13 塔灵祝福 -> 即时类
 			return ITEM_NONE;

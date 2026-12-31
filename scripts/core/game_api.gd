@@ -71,6 +71,8 @@ const ACTION_TYPES := [
 	#   和第六十四轮 bag_dropped 是同一类故障。
 	#   **凡是 C++ 新增 action type，必须同步这里**，否则表现层静默吞掉。
 	"chest", "secret_wall",
+	# 六章机关：珊瑚开关、潮汐开关、拆除骨碑。
+	"mechanism",
 	# 书页（docs/BOOK_SPEC.md §6）
 	# ⚠️ 这五个 type 必须在这里，否则 normalize_action() 会把它们改写成 "none" ——
 	# 表现层看到的就是「摆上书页的操作成功了，但界面毫无反应」。
@@ -86,6 +88,8 @@ const ACTION_TYPES := [
 	#   漏进白名单 ⇒ normalize_action() 把它改写成 "none" ⇒ C++ 真的合成了，
 	#   界面却一片安静，玩家以为没成功。新增任何 C++ 动作类型都必须先想这一步。
 	"book_merged",
+	# 2.0 即时动作战斗桥接（Phase 1）
+	"rt_damage", "rt_heal", "rt_kill", "boss_locked",
 ]
 
 
@@ -241,6 +245,13 @@ func get_chapter_name_of(level: int) -> String:
 ## 本关结构信息：{bosses:[…], has_boss, cleared}。BOSS 门禁与 BGM 都读它。
 func get_level_info() -> Dictionary:
 	return _call_dict("get_level_info")
+
+
+## 当前楼层机关状态（珊瑚开关 / 潮位 / 骨碑）。旧核心库没有该接口时返回空字典。
+func get_mechanism_info() -> Dictionary:
+	if not available or game == null or not game.has_method("get_mechanism_info"):
+		return {}
+	return _call_dict("get_mechanism_info")
 
 
 func get_player_pos() -> Vector2i:
@@ -494,13 +505,18 @@ func get_book_info() -> Dictionary:
 ## ⚠️ 两套枚举在 4/5/6/7 上数值重叠而含义完全不同（ItemId 4=攻击宝珠、
 ##    BookItemId 4=骨刺长矛），C++ 侧只接受书页 id。要放「背包里的某件东西」
 ##    时，从 get_book_info() 的 stash 条目里取它的 id（那里 id 和 item_id 都有）。
-func place_book_item(item_id: int, x: int, y: int) -> Dictionary:
+func place_book_item(item_id: int, x: int, y: int, rot: int = 0) -> Dictionary:
+	var r := ((rot % 4) + 4) % 4
+	if r != 0 and available and game != null and game.has_method("place_book_item_rot"):
+		return normalize_action(_call_dict("place_book_item_rot", [item_id, x, y, r]))
 	var raw := _call_dict("place_book_item", [item_id, x, y])
 	return normalize_action(raw)
 
 
-## §6 move_book_item(index, x, y)。index 是 placements 数组下标，不是格坐标。
-func move_book_item(index: int, x: int, y: int) -> Dictionary:
+## §6 move_book_item(index, x, y[, rot])。index 是 placements 数组下标，不是格坐标。
+func move_book_item(index: int, x: int, y: int, rot: int = -1) -> Dictionary:
+	if rot >= 0 and available and game != null and game.has_method("move_book_item_rot"):
+		return normalize_action(_call_dict("move_book_item_rot", [index, x, y, ((rot % 4) + 4) % 4]))
 	var raw := _call_dict("move_book_item", [index, x, y])
 	return normalize_action(raw)
 
@@ -644,6 +660,13 @@ func get_craft_info(book_index: int, bag_index: int) -> Dictionary:
 	return _call_dict("get_craft_info", [book_index, bag_index])
 
 
+## 执行多途径合成/淬炼/提纯（dup_fuse / catalyst_forge / brew_elixir / refine_mat / gem_heart）。
+func craft_alt_recipe(recipe_id: String, book_index: int, bag_index: int) -> Dictionary:
+	if not available or game == null or not game.has_method("craft_alt_recipe"):
+		return normalize_action({"type": "book_fail", "reason": "当前核心库不支持此合成途径"})
+	return normalize_action(_call_dict("craft_alt_recipe", [recipe_id, book_index, bag_index]))
+
+
 ## C++ 是否已实现游戏图鉴（第六十五轮，用户 m08021 需求 2）。
 func has_codex() -> bool:
 	if not available or game == null:
@@ -722,6 +745,13 @@ func normalize_tile(raw: Dictionary) -> Dictionary:
 		# 白名单不放行的话，表现层永远拿到 false。
 		"is_boss": bool(raw.get("is_boss", false)),
 		"boss_kind": int(raw.get("boss_kind", 0)),
+		# 六章机关：门/机关/潮汐路/骨碑的即时状态；白名单必须放行。
+		"mechanism": String(raw.get("mechanism", "")),
+		"channel": String(raw.get("channel", "")),
+		"active": bool(raw.get("active", false)),
+		"open": bool(raw.get("open", false)),
+		"passable_when": String(raw.get("passable_when", "")),
+		"support": String(raw.get("support", "")),
 	}
 
 
@@ -752,6 +782,10 @@ func normalize_monster(raw: Dictionary) -> Dictionary:
 		"evasion": int(raw.get("evasion", 0)),
 		"hit_chance_to_hit": float(raw.get("hit_chance_to_hit", 0.95)),
 		"hit_chance_to_be_hit": float(raw.get("hit_chance_to_be_hit", 0.95)),
+		"buffs": raw.get("buffs", []),
+		"buff_mask": int(raw.get("buff_mask", 0)),
+		"base_def": int(raw.get("base_def", raw.get("def", 0))),
+		"base_speed": float(raw.get("base_speed", raw.get("speed", 1.0))),
 	}
 
 
@@ -867,6 +901,32 @@ func normalize_action(raw: Dictionary) -> Dictionary:
 		out["data"] = d
 
 	return out
+
+
+# ================================================================ 2.0 即时动作战斗桥接
+
+func rt_take_damage(raw_dmg: int, source_name: String) -> Dictionary:
+	return normalize_action(_call_dict("rt_take_damage", [raw_dmg, source_name]))
+
+
+func rt_heal(amount: int, max_hp_bonus: int = 0) -> Dictionary:
+	return normalize_action(_call_dict("rt_heal", [amount, max_hp_bonus]))
+
+
+func rt_kill_monster(monster_id: int, cell_x: int = -1, cell_y: int = -1) -> Dictionary:
+	return normalize_action(_call_dict("rt_kill_monster", [monster_id, cell_x, cell_y]))
+
+
+func rt_interact_cell(cell_x: int, cell_y: int) -> Dictionary:
+	return normalize_action(_call_dict("rt_interact_cell", [cell_x, cell_y]))
+
+
+func rt_get_monster_def(monster_id: int) -> Dictionary:
+	return _call_dict("rt_get_monster_def", [monster_id])
+
+
+func rt_grant_item(item_id: int, grade: int = 1) -> Dictionary:
+	return normalize_action(_call_dict("rt_grant_item", [item_id, grade]))
 
 
 # ================================================================ 调试辅助

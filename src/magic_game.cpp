@@ -206,6 +206,7 @@ void MagicGame::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_chapter_name"), &MagicGame::get_chapter_name);
 	ClassDB::bind_method(D_METHOD("get_chapter_name_of", "level"), &MagicGame::get_chapter_name_of);
 	ClassDB::bind_method(D_METHOD("get_level_info"), &MagicGame::get_level_info);
+	ClassDB::bind_method(D_METHOD("get_mechanism_info"), &MagicGame::get_mechanism_info);
 
 	ClassDB::bind_method(D_METHOD("get_floor"), &MagicGame::get_floor);
 	ClassDB::bind_method(D_METHOD("get_player_pos"), &MagicGame::get_player_pos);
@@ -234,7 +235,9 @@ void MagicGame::_bind_methods() {
 	// 书页（契约 docs/BOOK_SPEC.md）
 	ClassDB::bind_method(D_METHOD("get_book_info"), &MagicGame::get_book_info);
 	ClassDB::bind_method(D_METHOD("place_book_item", "item_id", "x", "y"), &MagicGame::place_book_item);
+	ClassDB::bind_method(D_METHOD("place_book_item_rot", "item_id", "x", "y", "rot"), &MagicGame::place_book_item_rot);
 	ClassDB::bind_method(D_METHOD("move_book_item", "index", "x", "y"), &MagicGame::move_book_item);
+	ClassDB::bind_method(D_METHOD("move_book_item_rot", "index", "x", "y", "rot"), &MagicGame::move_book_item_rot);
 	ClassDB::bind_method(D_METHOD("remove_book_item", "index"), &MagicGame::remove_book_item);
 	ClassDB::bind_method(D_METHOD("use_book_tool", "index"), &MagicGame::use_book_tool);
 	ClassDB::bind_method(D_METHOD("upgrade_book_item", "material_index", "book_index", "bag_index"),
@@ -242,6 +245,8 @@ void MagicGame::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("merge_book_item", "bag_index_a", "book_index_b", "bag_index_c"),
 		&MagicGame::merge_book_item);
 	ClassDB::bind_method(D_METHOD("get_craft_info", "book_index", "bag_index"), &MagicGame::get_craft_info);
+	ClassDB::bind_method(D_METHOD("craft_alt_recipe", "recipe_id", "book_index", "bag_index"),
+			&MagicGame::craft_alt_recipe);
 	ClassDB::bind_method(D_METHOD("get_codex_info"), &MagicGame::get_codex_info);
 
 	// 书页本身（第六十轮：俄罗斯方块式书页）
@@ -267,6 +272,14 @@ void MagicGame::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_monster_ai_enabled", "enabled"), &MagicGame::set_monster_ai_enabled);
 	ClassDB::bind_method(D_METHOD("is_monster_ai_enabled"), &MagicGame::is_monster_ai_enabled);
 	ClassDB::bind_method(D_METHOD("monster_turn"), &MagicGame::monster_turn);
+
+	// 2.0 即时动作战斗桥接
+	ClassDB::bind_method(D_METHOD("rt_take_damage", "raw_dmg", "source_name"), &MagicGame::rt_take_damage);
+	ClassDB::bind_method(D_METHOD("rt_heal", "amount", "max_hp_bonus"), &MagicGame::rt_heal, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("rt_kill_monster", "monster_id", "cell_x", "cell_y"), &MagicGame::rt_kill_monster);
+	ClassDB::bind_method(D_METHOD("rt_interact_cell", "cell_x", "cell_y"), &MagicGame::rt_interact_cell);
+	ClassDB::bind_method(D_METHOD("rt_get_monster_def", "monster_id"), &MagicGame::rt_get_monster_def);
+	ClassDB::bind_method(D_METHOD("rt_grant_item", "item_id", "grade"), &MagicGame::rt_grant_item, DEFVAL(1));
 
 	ClassDB::bind_method(D_METHOD("save_game", "path"), &MagicGame::save_game);
 	ClassDB::bind_method(D_METHOD("load_game", "path"), &MagicGame::load_game);
@@ -372,6 +385,7 @@ void MagicGame::reset() {
 	m_gold = mt::INIT_GOLD;
 	m_exp = mt::INIT_EXP;
 	m_level = mt::INIT_LEVEL;
+	m_cost_bonus = 0;
 	m_key_yellow = mt::INIT_KEY_YELLOW;
 	m_key_blue = mt::INIT_KEY_BLUE;
 	m_key_red = mt::INIT_KEY_RED;
@@ -389,6 +403,9 @@ void MagicGame::reset() {
 	m_revive_armed = false;
 	m_invincible_turns = 0;
 	m_kills = 0;
+	for (int f = 0; f < mt::MAX_FLOOR; ++f) {
+		m_floor_flags[f] = 0;
+	}
 
 	// 书页复位：新开局的页面上**没有摆任何道具**，但区域里已经铺好了
 	// 开局自带的 2 张书页（第六十轮，用户 m02555「开局给 2 张」+
@@ -401,6 +418,7 @@ void MagicGame::reset() {
 		m_book[i].cooldown_left = 0;
 		m_book[i].durability_left = 0;
 		m_book[i].grade = 0;
+		m_book[i].rot = 0;
 	}
 	m_book_used = 0;
 	book_seed_starting_pages();
@@ -421,6 +439,7 @@ void MagicGame::reset() {
 	m_cb_dealt = 0;
 	m_cb_taken = 0;
 	m_cb_dead = false;
+	m_cb_buff_mask = 0;
 
 	m_log.clear();
 	clear_action_logs();
@@ -579,6 +598,49 @@ Dictionary MagicGame::get_level_info() const {
 	return d;
 }
 
+Dictionary MagicGame::get_mechanism_info() const {
+	Dictionary d;
+	const int ch = mt::chapter_of_level(m_floor);
+	const uint8_t flags = m_floor_flags[m_floor - 1];
+	const bool coral_a = (flags & 1u) != 0;
+	const bool coral_b = (flags & 2u) != 0;
+	const bool tide_high = (flags & 4u) != 0;
+	d["chapter"] = ch;
+	d["coral_a"] = coral_a;
+	d["coral_b"] = coral_b;
+	d["tide_high"] = tide_high;
+	d["tide_mode"] = (ch == 4) ? (tide_high ? zh("涨潮") : zh("退潮")) : String();
+	bool has_bone_iron = false;
+	bool has_bone_fury = false;
+	bool has_bone_revive = false;
+	Array active_bones;
+	for (int y = 0; y < mt::MAP_H; ++y) {
+		for (int x = 0; x < mt::MAP_W; ++x) {
+			const int t = static_cast<int>(m_grid[m_floor - 1][y][x].type);
+			if (t != mt::TILE_BONE_IRON && t != mt::TILE_BONE_FURY && t != mt::TILE_BONE_REVIVE) {
+				continue;
+			}
+			if (t == mt::TILE_BONE_IRON) {
+				has_bone_iron = true;
+			} else if (t == mt::TILE_BONE_FURY) {
+				has_bone_fury = true;
+			} else {
+				has_bone_revive = true;
+			}
+			Dictionary b;
+			b["x"] = x;
+			b["y"] = y;
+			b["kind"] = static_cast<int>(t);
+			active_bones.push_back(b);
+		}
+	}
+	d["bone_iron"] = has_bone_iron;
+	d["bone_fury"] = has_bone_fury;
+	d["bone_revive"] = has_bone_revive;
+	d["active_bones"] = active_bones;
+	return d;
+}
+
 // ============================================================================
 //  状态查询
 // ============================================================================
@@ -692,10 +754,16 @@ Array MagicGame::combat_tick(double delta) {
 	m_rt_enemy_cd -= delta;
 
 	const mt::MonsterDef &m = mt::monster_table()[m_cb_monster_id];
+	const uint8_t buffs = m_cb_buff_mask;
+	const int eff_monster_def = buffed_monster_def(m_cb_monster_id, buffs);
+	// 复苏碑：战斗内每秒回复 2.5% 最大生命（只在受伤后起效）。
+	if ((buffs & 4u) != 0 && m_cb_hp > 0 && m_cb_hp < m.hp) {
+		m_cb_hp = std::min(m.hp, m_cb_hp + std::max(1, static_cast<int>(m.hp * 0.025 * delta)));
+	}
 
 	// 出手间隔（秒/刀）。speed_x10 = 10 表示每秒 1 刀。
 	const double p_speed = static_cast<double>(m_speed_x10) / 10.0;
-	const double e_speed = static_cast<double>(m.speed_x10) / 10.0;
+	const double e_speed = buffed_monster_speed(m_cb_monster_id, buffs);
 	const double p_interval = (p_speed > 0.05) ? (1.0 / p_speed) : 20.0;
 	const double e_interval = (e_speed > 0.05) ? (1.0 / e_speed) : 20.0;
 
@@ -715,7 +783,7 @@ Array MagicGame::combat_tick(double delta) {
 			const double roll = static_cast<double>(combat_rand()) / 4294967296.0;
 			Dictionary ev;
 			if (roll < hit) {
-				int dmg = atk_total() - m.def;
+				int dmg = atk_total() - eff_monster_def;
 				if (dmg < 1) dmg = 1;                  // 命中了至少掉 1 血
 				m_cb_hp -= dmg;
 				m_cb_dealt += dmg;
@@ -807,6 +875,11 @@ Dictionary MagicGame::stats_dict() const {
 	d["chapter"] = mt::chapter_of_level(m_floor);
 	d["index_in_chapter"] = mt::index_in_chapter(m_floor);
 	d["level_label"] = get_level_label();
+	d["cost_used"] = book_weapon_cost_used();
+	d["cost_cap"] = weapon_cost_cap();
+	d["cost_bonus"] = m_cost_bonus;
+	d["weapon_class"] = book_locked_weapon_class();
+	d["weapon_class_name"] = zh(mt::weapon_class_name(book_locked_weapon_class()));
 	return d;
 }
 
@@ -862,6 +935,22 @@ bool MagicGame::is_walkable(const mt::Cell &cell) const {
 		//   暗墙 `TILE_FAKE_WALL` **故意不加** —— 它就是墙，只是撞得开。
 		case mt::TILE_CHEST:
 			return true;
+		// ---- 六章机关：常驻可踩的开关/骨碑；动态门与潮汐路见下 ----
+		case mt::TILE_CORAL_SWITCH_A:
+		case mt::TILE_CORAL_SWITCH_B:
+		case mt::TILE_TIDE_SWITCH:
+		case mt::TILE_BONE_IRON:
+		case mt::TILE_BONE_FURY:
+		case mt::TILE_BONE_REVIVE:
+			return true;
+		case mt::TILE_CORAL_DOOR_A:
+			return (m_floor_flags[m_floor - 1] & 1u) != 0;
+		case mt::TILE_CORAL_DOOR_B:
+			return (m_floor_flags[m_floor - 1] & 2u) != 0;
+		case mt::TILE_TIDE_ROCK:
+			return (m_floor_flags[m_floor - 1] & 4u) == 0;
+		case mt::TILE_TIDE_CURRENT:
+			return (m_floor_flags[m_floor - 1] & 4u) != 0;
 		default:
 			return false;
 	}
@@ -887,6 +976,53 @@ Dictionary MagicGame::get_tile_info(int x, int y) const {
 	d["monster_id"] = -1;
 	d["sprite"] = zh(meta.sprite);
 	d["name"] = zh(meta.name);
+	// 机关格的即时状态：表现层据此画开/合、潮位和骨碑光环，寻路只读 walkable。
+	switch (cell.type) {
+		case mt::TILE_CORAL_SWITCH_A:
+			d["mechanism"] = "coral";
+			d["channel"] = "a";
+			d["active"] = (m_floor_flags[m_floor - 1] & 1u) != 0;
+			break;
+		case mt::TILE_CORAL_SWITCH_B:
+			d["mechanism"] = "coral";
+			d["channel"] = "b";
+			d["active"] = (m_floor_flags[m_floor - 1] & 2u) != 0;
+			break;
+		case mt::TILE_CORAL_DOOR_A:
+		case mt::TILE_CORAL_DOOR_B:
+			d["mechanism"] = "coral";
+			d["channel"] = (cell.type == mt::TILE_CORAL_DOOR_A) ? "a" : "b";
+			d["open"] = d["walkable"];
+			break;
+		case mt::TILE_TIDE_SWITCH:
+			d["mechanism"] = "tide";
+			d["active"] = (m_floor_flags[m_floor - 1] & 4u) != 0;
+			break;
+		case mt::TILE_TIDE_ROCK:
+			d["mechanism"] = "tide";
+			d["passable_when"] = "low";
+			d["open"] = d["walkable"];
+			break;
+		case mt::TILE_TIDE_CURRENT:
+			d["mechanism"] = "tide";
+			d["passable_when"] = "high";
+			d["open"] = d["walkable"];
+			break;
+		case mt::TILE_BONE_IRON:
+			d["mechanism"] = "bone";
+			d["support"] = "iron";
+			break;
+		case mt::TILE_BONE_FURY:
+			d["mechanism"] = "bone";
+			d["support"] = "fury";
+			break;
+		case mt::TILE_BONE_REVIVE:
+			d["mechanism"] = "bone";
+			d["support"] = "revive";
+			break;
+		default:
+			break;
+	}
 
 	if (cell.type == mt::TILE_MONSTER && mt::monster_id_valid(cell.monster_id)) {
 		const mt::MonsterDef &m = mt::monster_table()[cell.monster_id];
@@ -903,6 +1039,54 @@ Dictionary MagicGame::get_tile_info(int x, int y) const {
 	return d;
 }
 
+// ---- 鲸骨王庭：支援碑作用范围（曼哈顿距离 3 格内的房间）------------------
+// 规则由 C++ 统一：面板预测、实时战斗、自动玩家看到的都是同一份结果。
+uint8_t MagicGame::monster_buff_mask(int x, int y) const {
+	uint8_t mask = 0;
+	const int fy = m_floor - 1;
+	if (fy < 0 || fy >= mt::MAX_FLOOR) {
+		return 0;
+	}
+	for (int yy = 0; yy < mt::MAP_H; ++yy) {
+		for (int xx = 0; xx < mt::MAP_W; ++xx) {
+			if (std::abs(xx - x) + std::abs(yy - y) > 3) {
+				continue;
+			}
+			const int t = static_cast<int>(m_grid[fy][yy][xx].type);
+			if (t == mt::TILE_BONE_IRON) {
+				mask |= 1u;
+			} else if (t == mt::TILE_BONE_FURY) {
+				mask |= 2u;
+			} else if (t == mt::TILE_BONE_REVIVE) {
+				mask |= 4u;
+			}
+		}
+	}
+	return mask;
+}
+
+int MagicGame::buffed_monster_def(int monster_id, uint8_t mask) const {
+	if (!mt::monster_id_valid(monster_id)) {
+		return 0;
+	}
+	int dfn = mt::monster_table()[monster_id].def;
+	if (mask & 1u) {
+		dfn += dfn / 4 + 1; // 铁骨碑：约 +25% 防御（0 防也获得 1 点骨甲）
+	}
+	return dfn;
+}
+
+double MagicGame::buffed_monster_speed(int monster_id, uint8_t mask) const {
+	if (!mt::monster_id_valid(monster_id)) {
+		return 1.0;
+	}
+	double sp = static_cast<double>(mt::monster_table()[monster_id].speed_x10) / 10.0;
+	if (mask & 2u) {
+		sp *= 1.25; // 狂潮碑：敌方出手频率 +25%
+	}
+	return sp;
+}
+
 Dictionary MagicGame::monster_dict(int x, int y) const {
 	Dictionary d;
 	if (!in_bounds(x, y)) {
@@ -915,17 +1099,22 @@ Dictionary MagicGame::monster_dict(int x, int y) const {
 
 	const mt::MonsterDef &m = mt::monster_table()[cell.monster_id];
 	const int cur_hp = (cell.monster_hp > 0) ? static_cast<int>(cell.monster_hp) : m.hp;
+	const uint8_t buff_mask = monster_buff_mask(x, y);
+	const int eff_def = buffed_monster_def(cell.monster_id, buff_mask);
+	const double eff_speed = buffed_monster_speed(cell.monster_id, buff_mask);
 	d["id"] = static_cast<int>(cell.monster_id);
 	d["name"] = zh(m.name);
 	d["hp"] = cur_hp;
 	d["max_hp"] = m.hp;
 	d["atk"] = m.atk;
-	d["def"] = m.def;
+	d["def"] = eff_def;
+	d["base_def"] = m.def;
 	d["gold"] = m.gold;
 	d["exp"] = m.exp;
 	d["sprite"] = zh(m.sprite);
 	// 实时战斗三属性（第一百七十二改），怪物面板要显示
-	d["speed"] = static_cast<double>(m.speed_x10) / 10.0;
+	d["speed"] = eff_speed;
+	d["base_speed"] = static_cast<double>(m.speed_x10) / 10.0;
 	d["accuracy"] = m.accuracy;
 	d["evasion"] = m.evasion;
 	// 双方命中率：玩家打它 / 它打玩家
@@ -935,15 +1124,28 @@ Dictionary MagicGame::monster_dict(int x, int y) const {
 	//   的老判据原来写死 id == 9，现在 24 个 BOSS 都有各自 id）。
 	d["is_boss"] = (m.boss_kind != mt::BOSS_NONE);
 	d["boss_kind"] = m.boss_kind;
+	Array buffs;
+	if (buff_mask & 1u) {
+		buffs.push_back(zh("铁骨"));
+	}
+	if (buff_mask & 2u) {
+		buffs.push_back(zh("狂潮"));
+	}
+	if (buff_mask & 4u) {
+		buffs.push_back(zh("复苏"));
+	}
+	d["buffs"] = buffs;
+	d["buff_mask"] = static_cast<int>(buff_mask);
 
 	// 用**当前剩余 HP** 重新推算能否击杀与预计损血
 	// 这里不直接调 resolve_combat_hp：那个函数还会判"会不会被反杀"，
 	// 而面板要展示的是"就算打得过也会掉多少血"，语义不同。
-	const int pd = atk_total() - m.def;
+	const int pd = atk_total() - eff_def;
 	int predicted = 0;
 	bool can_defeat = false;
 	if (pd > 0) {
-		const int rounds = (cur_hp + pd - 1) / pd;
+		const int forecast_hp = (buff_mask & 4u) ? ((cur_hp * 6) / 5) : cur_hp;
+		const int rounds = (forecast_hp + pd - 1) / pd;
 		int md = m.atk - def_total();
 		if (md < 0) {
 			md = 0;
@@ -1178,7 +1380,7 @@ Dictionary MagicGame::make_result(const char *type, bool ok) const {
 //  cur_hp 版本额外支持"怪物已被炸残"。
 // ============================================================================
 bool MagicGame::resolve_combat_hp(int monster_id, int cur_hp, int &out_loss, int &out_gold,
-		int &out_exp) const {
+		int &out_exp, uint8_t buff_mask) const {
 	out_loss = 0;
 	out_gold = 0;
 	out_exp = 0;
@@ -1188,10 +1390,13 @@ bool MagicGame::resolve_combat_hp(int monster_id, int cur_hp, int &out_loss, int
 	const mt::MonsterDef &m = mt::monster_table()[monster_id];
 
 	// cur_hp <= 0 表示"满血"，对齐 mt::Cell::monster_hp 的 0 语义。
-	const int hp_pool = (cur_hp > 0) ? cur_hp : m.hp;
+	int hp_pool = (cur_hp > 0) ? cur_hp : m.hp;
+	if (buff_mask & 4u) {
+		hp_pool = (hp_pool * 6) / 5; // 复苏碑回血折成约 20% 有效生命，作开战预测
+	}
 
 	// 我方每刀伤害
-	const int player_dmg = atk_total() - m.def;
+	const int player_dmg = atk_total() - buffed_monster_def(monster_id, buff_mask);
 	if (player_dmg <= 0) {
 		return false; // 打不穿防御，无法击杀
 	}
@@ -1202,7 +1407,7 @@ bool MagicGame::resolve_combat_hp(int monster_id, int cur_hp, int &out_loss, int
 
 	// 出手频率（次/秒）
 	const double my_speed = static_cast<double>(m_speed_x10) / 10.0;
-	const double foe_speed = static_cast<double>(m.speed_x10) / 10.0;
+	const double foe_speed = buffed_monster_speed(monster_id, buff_mask);
 
 	// DPS
 	const double player_dps = static_cast<double>(player_dmg) * my_hit * my_speed;
@@ -1372,6 +1577,73 @@ String MagicGame::apply_pickup(int x, int y, int &out_amount) {
 // ============================================================================
 Dictionary MagicGame::step_onto(int tx, int ty) {
 	mt::Cell &cell = cell_at(tx, ty);
+
+	// ---- 六章专属机关 ---------------------------------------------------
+	uint8_t &flags = m_floor_flags[m_floor - 1];
+	if (cell.type == mt::TILE_CORAL_SWITCH_A || cell.type == mt::TILE_CORAL_SWITCH_B) {
+		const bool is_a = (cell.type == mt::TILE_CORAL_SWITCH_A);
+		const uint8_t bit = is_a ? 1u : 2u;
+		flags ^= bit;
+		const bool now_open = (flags & bit) != 0;
+		m_px = tx;
+		m_py = ty;
+		push_log(now_open ? (is_a ? zh("赤珊瑚机关转动，赤珊瑚门缓缓打开了。")
+				: zh("蓝珊瑚机关转动，蓝珊瑚门缓缓打开了。"))
+				: (is_a ? zh("赤珊瑚机关复位，赤珊瑚门重新闭合。")
+				: zh("蓝珊瑚机关复位，蓝珊瑚门重新闭合。")));
+		Dictionary d = make_result("mechanism", true);
+		d["mechanism"] = "coral";
+		d["channel"] = is_a ? "a" : "b";
+		d["open"] = now_open;
+		return d;
+	}
+	if (cell.type == mt::TILE_TIDE_SWITCH) {
+		flags ^= 4u;
+		const bool high = (flags & 4u) != 0;
+		m_px = tx;
+		m_py = ty;
+		push_log(high ? zh("潮汐机关上浮：涨潮了，水道接通、岩桥没入水中。")
+				: zh("潮汐机关下沉：退潮了，岩桥露出、水道断流。"));
+		Dictionary d = make_result("mechanism", true);
+		d["mechanism"] = "tide";
+		d["tide_high"] = high;
+		return d;
+	}
+	if (cell.type == mt::TILE_BONE_IRON || cell.type == mt::TILE_BONE_FURY ||
+			cell.type == mt::TILE_BONE_REVIVE) {
+		const int broken = static_cast<int>(cell.type);
+		cell.type = mt::TILE_EMPTY;
+		cell.monster_id = -1;
+		cell.monster_hp = 0;
+		m_px = tx;
+		m_py = ty;
+		const String support = (broken == mt::TILE_BONE_IRON) ? "iron"
+				: ((broken == mt::TILE_BONE_FURY) ? "fury" : "revive");
+		push_log(broken == mt::TILE_BONE_IRON ? zh("铁骨碑碎裂，周围怪物的骨甲消散了。")
+				: (broken == mt::TILE_BONE_FURY ? zh("狂潮碑沉寂，周围怪物的狂速退去了。")
+				: zh("复苏碑熄灭，周围怪物失去了自我恢复。")));
+		Dictionary d = make_result("mechanism", true);
+		d["mechanism"] = "bone";
+		d["support"] = support;
+		d["broken"] = true;
+		return d;
+	}
+	if ((cell.type == mt::TILE_CORAL_DOOR_A || cell.type == mt::TILE_CORAL_DOOR_B) &&
+			!is_walkable(cell)) {
+		push_log(zh("珊瑚门紧闭着——找到同纹路的珊瑚机关就能切换它。"));
+		Dictionary d = make_result("blocked", false);
+		d["blocked_by"] = zh("coral_gate");
+		return d;
+	}
+	if ((cell.type == mt::TILE_TIDE_ROCK || cell.type == mt::TILE_TIDE_CURRENT) &&
+			!is_walkable(cell)) {
+		push_log(cell.type == mt::TILE_TIDE_ROCK
+				? zh("涨潮淹没了岩桥，先退潮才能通过；暂时踩不到战斗中的脚下通路。")
+				: zh("退潮令水道断流，先涨潮才能借水流通过。"));
+		Dictionary d = make_result("blocked", false);
+		d["blocked_by"] = zh("tide_closed");
+		return d;
+	}
 
 	// ---- 门 ----
 	if (cell.type == mt::TILE_DOOR_YELLOW || cell.type == mt::TILE_DOOR_BLUE ||
@@ -1690,11 +1962,12 @@ Dictionary MagicGame::begin_combat() {
 	// 格子上可能留着炸弹炸出来的残血（0 表示满血）
 	const int cur_hp = (mon_cell.monster_hp > 0) ? static_cast<int>(mon_cell.monster_hp) : 0;
 	const int hp_pool = (cur_hp > 0) ? cur_hp : m.hp;
+	const uint8_t begin_buff_mask = monster_buff_mask(tx, ty);
 
 	int loss = 0;
 	int gold = 0;
 	int exp_gain = 0;
-	if (!resolve_combat_hp(mon_id, cur_hp, loss, gold, exp_gain)) {
+	if (!resolve_combat_hp(mon_id, cur_hp, loss, gold, exp_gain, begin_buff_mask)) {
 		// 打不穿防御时潮汐之心也救不了；会死时才允许拼一把
 		const int pd = atk_total() - m.def;
 		if (pd <= 0 || !m_revive_armed) {
@@ -1727,6 +2000,7 @@ Dictionary MagicGame::begin_combat() {
 	m_cb_dealt = 0;
 	m_cb_taken = 0;
 	m_cb_dead = false;
+	m_cb_buff_mask = begin_buff_mask;
 	// 实时战斗状态（第一百七十二改）：开局双方倒计时归零，
 	// 也就是「第一刀立刻出手」—— 让玩家一点就有反馈，
 	// 而不是干等 1/speed 秒，那种延迟会被当成卡顿。
@@ -1842,7 +2116,7 @@ Dictionary MagicGame::combat_strike() {
 				tool_full = true;
 			} break;
 			case mt::BOOK_BOMB: {
-				tool_bomb += mt::bomb_damage(static_cast<int>(m.hp));
+				tool_bomb += mt::bomb_damage_graded(static_cast<int>(m.hp), p.grade);
 			} break;
 			default: {
 				fired = false;
@@ -2546,7 +2820,8 @@ Dictionary MagicGame::try_move(int dx, int dy) {
 	if (type == zh("move")) {
 		result["from"] = Vector2i(from_x, from_y);
 		result["to"] = Vector2i(m_px, m_py);
-	} else if (type == zh("pickup") || type == zh("door") || type == zh("bag_moved")) {
+	} else if (type == zh("pickup") || type == zh("door") || type == zh("bag_moved")
+			|| type == zh("mechanism")) {
 		result["from"] = Vector2i(from_x, from_y);
 		result["to"] = Vector2i(m_px, m_py);
 	}
@@ -2964,8 +3239,10 @@ bool MagicGame::book_cell_blocked(int x, int y, int w, int h, int skip_index) co
 			continue;
 		}
 		const mt::BookPlacement &p = m_book[i];
-		const mt::BookItemDef &d = mt::book_def(p.id);
-		if (mt::book_overlap(x, y, w, h, p.x, p.y, d.w, d.h)) {
+		int pw = 1;
+		int ph = 1;
+		mt::book_item_size(p.id, p.rot, pw, ph);
+		if (mt::book_overlap(x, y, w, h, p.x, p.y, pw, ph)) {
 			return true;
 		}
 	}
@@ -2994,6 +3271,7 @@ void MagicGame::book_remove_at(int index) {
 	//   上一件的品级，等于让「已删除的槽」带一个陈旧的有效值 ——
 	//   将来任何按 m_book[i] 全表扫描又不看 m_book_used 的代码都会读到它。
 	m_book[m_book_used].grade = 0;
+	m_book[m_book_used].rot = 0;
 }
 
 // ============================================================================
@@ -3166,9 +3444,11 @@ static Dictionary page_fail(const String &reason) {
 static bool any_item_on_page(const mt::BookPage &page, const mt::BookPlacement *items, int n) {
 	for (int i = 0; i < n; ++i) {
 		const mt::BookPlacement &pl = items[i];
-		const mt::BookItemDef &dd = mt::book_def(pl.id);
-		for (int gy = pl.y; gy < pl.y + dd.h; ++gy) {
-			for (int gx = pl.x; gx < pl.x + dd.w; ++gx) {
+		int pw = 1;
+		int ph = 1;
+		mt::book_item_size(pl.id, pl.rot, pw, ph);
+		for (int gy = pl.y; gy < pl.y + ph; ++gy) {
+			for (int gx = pl.x; gx < pl.x + pw; ++gx) {
 				if (mt::page_covers_cell(page, gx, gy)) {
 					return true;
 				}
@@ -3313,12 +3593,14 @@ static void items_on_page(const mt::BookPage &page, const mt::BookPlacement *ite
 		Array &out) {
 	for (int i = 0; i < n; ++i) {
 		const mt::BookPlacement &pl = items[i];
-		const mt::BookItemDef &dd = mt::book_def(pl.id);
-		for (int gy = pl.y; gy < pl.y + dd.h; ++gy) {
-			for (int gx = pl.x; gx < pl.x + dd.w; ++gx) {
+		int pw = 1;
+		int ph = 1;
+		mt::book_item_size(pl.id, pl.rot, pw, ph);
+		for (int gy = pl.y; gy < pl.y + ph; ++gy) {
+			for (int gx = pl.x; gx < pl.x + pw; ++gx) {
 				if (mt::page_covers_cell(page, gx, gy)) {
 					out.push_back(i);
-					gy = pl.y + dd.h;   // 跳出外层
+					gy = pl.y + ph;   // 跳出外层
 					break;
 				}
 			}
@@ -3415,12 +3697,14 @@ Dictionary MagicGame::move_book_page(int index, int x, int y) {
 		moved_page.y = y;
 		for (int k = 0; k < on_page.size(); ++k) {
 			const int bi = static_cast<int>(on_page[k]);
-			const mt::BookItemDef &dd = mt::book_def(m_book[bi].id);
+			int pw = 1;
+			int ph = 1;
+			mt::book_item_size(m_book[bi].id, m_book[bi].rot, pw, ph);
 			// ★ 道具**跟着页平移**（第八十一改的契约），
 			//   只有平移后**超出书页边界**的才算"放不下去"。
 			const int nx = m_book[bi].x + dx;
 			const int ny = m_book[bi].y + dy;
-			if (!mt::book_fits(nx, ny, dd.w, dd.h)) {
+			if (!mt::book_fits(nx, ny, pw, ph)) {
 				orphan_moved.push_back(bi);
 			}
 		}
@@ -3518,10 +3802,12 @@ Dictionary MagicGame::rotate_book_page(int index) {
 			for (int k = 0; k < on_page.size(); ++k) {
 				const int bi = static_cast<int>(on_page[k]);
 				const mt::BookPlacement &pl = m_book[bi];
-				const mt::BookItemDef &dd = mt::book_def(pl.id);
+				int pw = 1;
+				int ph = 1;
+				mt::book_item_size(pl.id, pl.rot, pw, ph);
 				bool covered = false;
-				for (int gy = pl.y; gy < pl.y + dd.h && !covered; ++gy) {
-					for (int gx = pl.x; gx < pl.x + dd.w && !covered; ++gx) {
+				for (int gy = pl.y; gy < pl.y + ph && !covered; ++gy) {
+					for (int gx = pl.x; gx < pl.x + pw && !covered; ++gx) {
 						if (mt::page_covers_cell(rot_page, gx, gy)) {
 							covered = true;
 						}
@@ -3677,6 +3963,51 @@ int MagicGame::book_def_bonus() const {
 	return sum;
 }
 
+int MagicGame::book_weapon_cost_used() const {
+	int sum = 0;
+	for (int i = 0; i < m_book_used; ++i) {
+		sum += mt::book_def(m_book[i].id).cost;
+	}
+	return sum;
+}
+
+int MagicGame::book_locked_weapon_class() const {
+	for (int i = 0; i < m_book_used; ++i) {
+		const int cls = mt::book_def(m_book[i].id).weapon_class;
+		if (mt::weapon_class_valid(cls)) {
+			return cls;
+		}
+	}
+	return mt::WCLASS_NONE;
+}
+
+bool MagicGame::book_weapon_allowed(int book_id, String &out_reason) const {
+	out_reason = String();
+	if (!mt::book_id_valid(book_id)) {
+		return true;
+	}
+	const mt::BookItemDef &def = mt::book_def(book_id);
+	if (!mt::weapon_class_valid(def.weapon_class)) {
+		return true;
+	}
+	const int locked = book_locked_weapon_class();
+	if (mt::weapon_class_valid(locked) && locked != def.weapon_class) {
+		out_reason = zh("已锁定【") + zh(mt::weapon_class_name(locked))
+				+ zh("】，无法混放【") + zh(mt::weapon_class_name(def.weapon_class))
+				+ zh("】武器（取下原有武器即可换流派）");
+		return false;
+	}
+	const int used = book_weapon_cost_used();
+	const int cap = weapon_cost_cap();
+	if (used + def.cost > cap) {
+		out_reason = zh("武器 Cost 不足（当前 ") + num(used) + zh("/") + num(cap)
+				+ zh("，需要 ") + num(def.cost)
+				+ zh("；升级或用海魂扩容珠可提高上限）");
+		return false;
+	}
+	return true;
+}
+
 Dictionary MagicGame::book_dict() const {
 	// 已摆放格数（按面积算，不是按件数）
 	int used_cells = 0;
@@ -3684,15 +4015,19 @@ Dictionary MagicGame::book_dict() const {
 	for (int i = 0; i < m_book_used; ++i) {
 		const mt::BookPlacement &p = m_book[i];
 		const mt::BookItemDef &d = mt::book_def(p.id);
-		used_cells += d.w * d.h;
+		int pw = 1;
+		int ph = 1;
+		mt::book_item_size(p.id, p.rot, pw, ph);
+		used_cells += pw * ph;
 		Dictionary e;
 		e["index"] = i;
 		e["id"] = p.id;
 		e["item_id"] = mt::book_to_item_id(p.id); // 与背包 id 空间互译，UI 靠它对齐
 		e["x"] = p.x;
 		e["y"] = p.y;
-		e["w"] = d.w;
-		e["h"] = d.h;
+		e["w"] = pw;
+		e["h"] = ph;
+		e["rot"] = mt::book_norm_rot(p.rot);
 		e["name"] = zh(d.name);
 		e["sprite"] = zh(d.sprite);
 		e["desc"] = zh(d.desc);
@@ -3717,6 +4052,10 @@ Dictionary MagicGame::book_dict() const {
 		//   红级装备这里仍是 true（「属于可升阶类别」），真升不了由
 		//   upgrade_book_item() 的「已经是最高品级」兜底。
 		e["is_weapon"] = mt::book_is_weapon(p.id);
+		e["weapon_class"] = d.weapon_class;
+		e["weapon_class_name"] = zh(mt::weapon_class_name(d.weapon_class));
+		e["weapon_class_color"] = String::utf8(mt::weapon_class_color(d.weapon_class));
+		e["cost"] = d.cost;
 		e["can_upgrade"] = mt::book_upgradable(p.id);
 		// ★ 第六十二轮：拖到另一件同类上能不能合成。判据在 C++ 里，
 		//   表现层只管读标志位 —— 界面自己写 item_id/grade 的比较的话，
@@ -3758,22 +4097,34 @@ Dictionary MagicGame::book_dict() const {
 		e["grade_name"] = zh(mt::grade_name(s.grade));
 		e["grade_color"] = String::utf8(mt::grade_color(s.grade));
 		e["is_weapon"] = mt::book_is_weapon(book_id);
+		e["weapon_class"] = d.weapon_class;
+		e["weapon_class_name"] = zh(mt::weapon_class_name(d.weapon_class));
+		e["weapon_class_color"] = String::utf8(mt::weapon_class_color(d.weapon_class));
+		e["cost"] = d.cost;
 		// ★ 第六十二轮：与 placements 段同一判据（见 bag_dict() 的注释）。
 		//   珊瑚重盾 can_upgrade=true / is_weapon=false —— 两者不是一回事。
 		e["can_upgrade"] = mt::book_upgradable(book_id);
 		e["is_potion"] = mt::item_mergeable(s.id);
 		e["can_merge"] = mt::item_mergeable(s.id) && !mt::grade_capped(s.grade);
 		e["is_material"] = mt::is_upgrade_material(s.id);
+		String block_reason;
+		const bool weapon_ok = (book_id == mt::BOOK_NONE) ? false : book_weapon_allowed(book_id, block_reason);
+		e["place_block_reason"] = block_reason;
 		// can_place 是给 UI 用的「现在还能不能塞进书页」提示。
-		// 它只看**有没有任何一个位置放得下**，不指定坐标——真正放下时再校验一次。
-		bool can = (book_id != mt::BOOK_NONE);
+		// 它同时看流派/Cost 限制与有没有任何一个旋转/位置放得下。
+		bool can = (book_id != mt::BOOK_NONE) && weapon_ok;
 		if (can) {
 			bool found = false;
-			for (int y = 0; y + d.h <= mt::BOOK_H && !found; ++y) {
-				for (int x = 0; x + d.w <= mt::BOOK_W; ++x) {
-					if (book_can_place(x, y, d.w, d.h, -1)) {
-						found = true;
-						break;
+			for (int rtry = 0; rtry < 2 && !found; ++rtry) {
+				int rw = 1;
+				int rh = 1;
+				mt::book_item_size(book_id, rtry, rw, rh);
+				for (int y = 0; y + rh <= mt::BOOK_H && !found; ++y) {
+					for (int x = 0; x + rw <= mt::BOOK_W; ++x) {
+						if (book_can_place(x, y, rw, rh, -1)) {
+							found = true;
+							break;
+						}
 					}
 				}
 			}
@@ -3791,6 +4142,13 @@ Dictionary MagicGame::book_dict() const {
 	d["free_cells"] = mt::BOOK_CELLS - used_cells;
 	d["atk_bonus"] = book_atk_bonus();
 	d["def_bonus"] = book_def_bonus();
+	const int locked_cls = book_locked_weapon_class();
+	d["weapon_class"] = locked_cls;
+	d["weapon_class_name"] = zh(mt::weapon_class_name(locked_cls));
+	d["weapon_class_color"] = String::utf8(mt::weapon_class_color(locked_cls));
+	d["cost_used"] = book_weapon_cost_used();
+	d["cost_cap"] = weapon_cost_cap();
+	d["cost_bonus"] = m_cost_bonus;
 	d["placements"] = placements;
 	d["stash"] = stash;
 
@@ -3870,23 +4228,13 @@ Dictionary MagicGame::get_book_info() const {
 }
 
 Dictionary MagicGame::place_book_item(int item_id, int x, int y) {
-	clear_action_logs();
+	return place_book_item_rot(item_id, x, y, 0);
+}
 
-	// ★ 只接受 BookItemId，不接受旧 ItemId。
-	//
-	// 原本这里想「两个都接受，省得调用方记是哪个 id 空间」，但那是**做不到**的：
-	// 两套枚举在 4/5/6/7 上数值重叠而含义完全不同 ——
-	//     ItemId 4=攻击宝珠 5=防御宝珠 6=深海大剑 7=珊瑚重盾
-	//     BookItemId 4=骨刺长矛 5=攻击宝珠 6=防御宝珠 7=红药水
-	// 于是传 4（想放攻击宝珠）会命中 book_id_valid(4)==true 分支，
-	// 被当成骨刺长矛；而骨刺长矛在旧背包里没有来源，最终报
-	// 「这件物件还没有来源」—— 一个和真实原因毫无关系的错误信息。
-	// 这种错最难查：调用方照文档传值，返回值说「没有来源」，而在书页上
-	// 明明有一颗攻击宝珠躺着。
-	//
-	// 一个参数只能有一个 id 空间。调用方要放「背包里的某件东西」时，
-	// 用 get_book_info() 的 stash 条目：那里 id（书页 id）和 item_id（背包 id）
-	// 都有，传 id 即可。
+Dictionary MagicGame::place_book_item_rot(int item_id, int x, int y, int rot) {
+	clear_action_logs();
+	const int norm_rot = mt::book_norm_rot(rot);
+
 	const int book_id = item_id;
 	if (!mt::book_id_valid(book_id)) {
 		Dictionary d = make_result("book_fail", false);
@@ -3894,6 +4242,15 @@ Dictionary MagicGame::place_book_item(int item_id, int x, int y) {
 		return d;
 	}
 	const mt::BookItemDef &def = mt::book_def(book_id);
+	String rule_reason;
+	if (!book_weapon_allowed(book_id, rule_reason)) {
+		Dictionary d = make_result("book_fail", false);
+		d["reason"] = rule_reason;
+		return d;
+	}
+	int pw = 1;
+	int ph = 1;
+	mt::book_item_size(book_id, norm_rot, pw, ph);
 	const int bag_item_id = mt::book_to_item_id(book_id);
 	if (bag_item_id == mt::ITEM_NONE) {
 		Dictionary d = make_result("book_fail", false);
@@ -3901,12 +4258,6 @@ Dictionary MagicGame::place_book_item(int item_id, int x, int y) {
 		return d;
 	}
 
-	// 必须真的拥有：从背包里扣一件。不能凭 id 凭空摆，否则能刷出无限大剑。
-	//
-	// ★ 第六十一轮：扣的是**具体哪一格**，那一格的品级跟着物件一起走。
-	//   同一 id 可能同时有白剑和红剑，扣哪一格决定摆上书页的是哪一把。
-	//   这里选「品级最高的那一格」：玩家背包里有好几把同型号武器时，
-	//   他点「摆上去」的意图不会是「随便一把，最好是最弱的那把」。
 	bool took = false;
 	int placed_grade = 0;
 	for (int i = 0; i < m_bag_used; ++i) {
@@ -3921,12 +4272,11 @@ Dictionary MagicGame::place_book_item(int item_id, int x, int y) {
 		}
 	}
 	if (took) {
-		// 再扫一遍，扣掉刚才选中的那一格
 		for (int i = 0; i < m_bag_used; ++i) {
 			if (m_bag[i].id == bag_item_id && m_bag[i].grade == placed_grade && m_bag[i].count > 0) {
 				m_bag[i].count -= 1;
 				if (m_bag[i].count <= 0) {
-					bag_remove_at(i); // 内部会 refresh_passive_flags
+					bag_remove_at(i);
 				}
 				break;
 			}
@@ -3938,14 +4288,10 @@ Dictionary MagicGame::place_book_item(int item_id, int x, int y) {
 		return d;
 	}
 
-	// 先扣后校验，失败必须还回去 —— 否则一次误操作就把道具吞了。
-	if (book_cell_blocked(x, y, def.w, def.h, -1) || m_book_used >= mt::BOOK_CELLS) {
-		const bool out_of_page = !mt::book_fits(x, y, def.w, def.h);
-		// 第六十轮新增一种失败原因：脚下没有书页。
-		// 必须和「格子上有别的物件」分开报 —— 前者要做的是「去铺一张页」，
-		// 后者要做的是「挪开那件东西」，两件完全不同的操作。
-		const bool no_page = !out_of_page && !book_rect_on_pages(x, y, def.w, def.h);
-		bag_add(bag_item_id, 1, nullptr, placed_grade); // 还回去，**带着品级**
+	if (book_cell_blocked(x, y, pw, ph, -1) || m_book_used >= mt::BOOK_CELLS) {
+		const bool out_of_page = !mt::book_fits(x, y, pw, ph);
+		const bool no_page = !out_of_page && !book_rect_on_pages(x, y, pw, ph);
+		bag_add(bag_item_id, 1, nullptr, placed_grade);
 		Dictionary d = make_result("book_fail", false);
 		if (out_of_page) {
 			d["reason"] = zh("超出书页范围");
@@ -3962,8 +4308,9 @@ Dictionary MagicGame::place_book_item(int item_id, int x, int y) {
 	p.x = x;
 	p.y = y;
 	p.cooldown_left = 0;
-	p.durability_left = def.durability; // 0 = 无限
+	p.durability_left = def.durability;
 	p.grade = placed_grade;
+	p.rot = norm_rot;
 	const int index = m_book_used;
 	m_book_used += 1;
 
@@ -3975,24 +4322,35 @@ Dictionary MagicGame::place_book_item(int item_id, int x, int y) {
 	d["item_id"] = bag_item_id;
 	d["x"] = x;
 	d["y"] = y;
+	d["rot"] = norm_rot;
 	d["book"] = book_dict();
 	return d;
 }
 
 Dictionary MagicGame::move_book_item(int index, int x, int y) {
+	if (index < 0 || index >= m_book_used) {
+		return move_book_item_rot(index, x, y, 0);
+	}
+	return move_book_item_rot(index, x, y, m_book[index].rot);
+}
+
+Dictionary MagicGame::move_book_item_rot(int index, int x, int y, int rot) {
 	clear_action_logs();
 	if (index < 0 || index >= m_book_used) {
 		Dictionary d = make_result("book_fail", false);
 		d["reason"] = zh("物件不存在");
 		return d;
 	}
+	const int norm_rot = mt::book_norm_rot(rot);
 	const mt::BookPlacement &p = m_book[index];
-	const mt::BookItemDef &def = mt::book_def(p.id);
-	if (book_cell_blocked(x, y, def.w, def.h, index)) {
+	int pw = 1;
+	int ph = 1;
+	mt::book_item_size(p.id, norm_rot, pw, ph);
+	if (book_cell_blocked(x, y, pw, ph, index)) {
 		Dictionary d = make_result("book_fail", false);
-		if (!mt::book_fits(x, y, def.w, def.h)) {
+		if (!mt::book_fits(x, y, pw, ph)) {
 			d["reason"] = zh("超出书页范围");
-		} else if (!book_rect_on_pages(x, y, def.w, def.h)) {
+		} else if (!book_rect_on_pages(x, y, pw, ph)) {
 			d["reason"] = zh("这里没有书页");
 		} else {
 			d["reason"] = zh("这里放不下");
@@ -4001,11 +4359,13 @@ Dictionary MagicGame::move_book_item(int index, int x, int y) {
 	}
 	m_book[index].x = x;
 	m_book[index].y = y;
+	m_book[index].rot = norm_rot;
 
 	Dictionary d = make_result("book_moved", true);
 	d["index"] = index;
 	d["x"] = x;
 	d["y"] = y;
+	d["rot"] = norm_rot;
 	d["book"] = book_dict();
 	return d;
 }
@@ -4543,6 +4903,9 @@ Dictionary MagicGame::get_codex_info() const {
 		e["desc"] = zh(b.desc);
 		e["w"] = b.w;
 		e["h"] = b.h;
+		e["weapon_class"] = b.weapon_class;
+		e["weapon_class_name"] = zh(mt::weapon_class_name(b.weapon_class));
+		e["cost"] = b.cost;
 		e["is_weapon"] = mt::book_upgradable(i);
 		e["can_upgrade"] = mt::book_upgradable(i);
 		books.push_back(e);
@@ -4620,8 +4983,8 @@ Dictionary MagicGame::get_codex_info() const {
 			lv["atk_bonus"] = mt::grade_atk_bonus(b.atk_bonus, g);
 			lv["def_bonus"] = mt::grade_atk_bonus(b.def_bonus, g);
 			lv["cooldown"] = mt::grade_cooldown(b.cooldown, g);
-			// 破防/吸血只属于开火件。长矛白级自带破防；其余武器从紫级起破防。
-			const bool firing = b.cooldown > 0;
+			// 破防/吸血只属于开火武器。长矛白级自带破防；其余武器从紫级起破防。
+			const bool firing = b.cooldown > 0 && mt::book_is_weapon(bi);
 			lv["pierce"] = firing &&
 					(mt::grade_has_pierce(g) || bi == mt::BOOK_SPEAR);
 			lv["lifesteal_pct"] = firing ? mt::grade_lifesteal_pct(g) : 0;
@@ -4742,23 +5105,65 @@ Dictionary MagicGame::get_craft_info(int book_index, int bag_index) {
 	d["missing"] = 0;
 	d["ready"] = false;
 	d["recipe"] = Dictionary();
+	d["alt_paths"] = Array();
 
-	// ---- 1. 升阶材料本身：告诉它能升到哪一级
+	// 统计背包中「与指定 item_id & grade 相同」的总件数（供同名融合/提纯用）
+	auto count_bag_same = [&](int want_id, int want_grade) -> int {
+		int total = 0;
+		for (int i = 0; i < m_bag_used; ++i) {
+			if (m_bag[i].id != want_id || m_bag[i].count <= 0) {
+				continue;
+			}
+			if (want_grade > 0 && mt::grade_or_white(m_bag[i].grade) != want_grade) {
+				continue;
+			}
+			total += m_bag[i].count;
+		}
+		return total;
+	};
+
+	// ---- 1. 升阶材料本身：告诉它能升到哪一级 + 同级提纯途径
 	if (mt::is_upgrade_material(item_id)) {
 		const int target = mt::upgrade_material_target_grade(item_id);
+		const int have_self = bag_count_of_item(item_id);
 		d["kind"] = "material";
 		d["target_grade"] = target;
-		d["have_count"] = bag_count_of_item(item_id);
+		d["have_count"] = have_self;
 		d["title"] = name + zh("：升阶材料");
 		Array lines;
-		lines.push_back(zh("拖到武器或防具上，就能把它升到"));
-		lines.push_back(zh("【") + zh(mt::grade_name(target)) + zh("】品级。"));
-		lines.push_back(zh("吃掉没有效果，也不会占书页格子。"));
+		lines.push_back(zh("拖到装备/炸弹/潮汐之心上，可升至【") + zh(mt::grade_name(target)) + zh("】品级。"));
+		const int next_mat = mt::next_upgrade_material(item_id);
+		if (next_mat != mt::ITEM_NONE) {
+			const bool can_ref = (have_self >= 2);
+			lines.push_back(zh("提纯途径：2 颗 ") + name + zh(" → 1 颗 ")
+					+ zh(mt::item_def(next_mat).name)
+					+ (can_ref ? zh("（可提纯）") : zh("（还差 1 颗）")));
+			Dictionary alt;
+			alt["id"] = String("refine_mat");
+			alt["label"] = zh("材料提纯");
+			alt["action_text"] = zh("提纯");
+			alt["desc"] = zh("2 颗 ") + name + zh(" 提纯为 1 颗 ") + zh(mt::item_def(next_mat).name)
+					+ zh("（袋中 ") + num(have_self) + zh("/2）");
+			alt["ready"] = can_ref;
+			Dictionary rec;
+			Array ins;
+			ins.push_back(recipe_part(item_id, 0, 1));
+			ins.push_back(recipe_part(item_id, 0, 1));
+			rec["inputs"] = ins;
+			rec["output"] = recipe_part(next_mat, 0, 1);
+			rec["symbol"] = can_ref ? String::utf8("=") : String::utf8("…");
+			alt["recipe"] = rec;
+			Array alts;
+			alts.push_back(alt);
+			d["alt_paths"] = alts;
+		} else {
+			lines.push_back(zh("已是最高阶赤红圣物材料。"));
+		}
 		d["lines"] = lines;
 		return d;
 	}
 
-	// ---- 2. 武器 / 防具：升阶要哪颗材料、袋里够不够
+	// ---- 2. 可升阶装备 / 圣物：专属材料升阶 + 同名二合一 + 跨道具催化淬炼
 	if (mt::book_upgradable(book_id)) {
 		d["kind"] = "upgrade";
 		if (mt::grade_capped(grade)) {
@@ -4787,15 +5192,10 @@ Dictionary MagicGame::get_craft_info(int book_index, int bag_index) {
 		if (need == mt::ITEM_NONE) {
 			lines.push_back(zh("这一级没有对应的升阶材料。"));
 		} else {
-			lines.push_back(zh("材料：") + zh(mt::item_def(need).name) + zh(" ×1（袋中 ")
-					+ num(have) + zh("）"));
-			lines.push_back(ready ? zh("材料够了 —— 点右上角的「升阶」按钮。")
-								  : zh("还差 ") + num(1 - have) + zh(" 颗。"));
+			lines.push_back(zh("途径① 材料升阶：") + zh(mt::item_def(need).name) + zh(" ×1（袋中 ")
+					+ num(have) + zh("）")
+					+ (ready ? zh(" —— 够了") : zh(" —— 还差 ") + num(1 - have) + zh(" 颗")));
 		}
-		d["lines"] = lines;
-		// ★ 第二十九改：图标配方 `X + Y = Z`。
-		//   升阶是**两件不同**的东西相加：装备本身 ×1 + 材料 ×1。
-		//   原来的文字只说「材料：淬潮石 ×1（袋中 1）」，玩家看不出这是个等式。
 		if (need != mt::ITEM_NONE) {
 			Dictionary rec;
 			Array ins;
@@ -4806,33 +5206,98 @@ Dictionary MagicGame::get_craft_info(int book_index, int bag_index) {
 			rec["symbol"] = ready ? String::utf8("=") : String::utf8("…");
 			d["recipe"] = rec;
 		}
+
+		// ---- 多途径扩展：同名融合 + 宝石/灵药淬炼 ----
+		Array alts;
+		if (item_id != mt::ITEM_NONE) {
+			// 途径② 同名二合一
+			const int dup_need = on_book ? 1 : 2;
+			const int dup_have = count_bag_same(item_id, grade);
+			const bool dup_ready = (dup_have >= dup_need);
+			Dictionary a1;
+			a1["id"] = String("dup_fuse");
+			a1["label"] = zh("同名融合");
+			a1["action_text"] = zh("同名融合");
+			a1["desc"] = zh("消耗 1 件同款同品级 ") + name + zh(" 直接升阶（袋中 ")
+					+ num(dup_have) + zh("/") + num(dup_need) + zh("）");
+			a1["ready"] = dup_ready;
+			Dictionary r1;
+			Array in1;
+			in1.push_back(recipe_part(item_id, grade, 1));
+			in1.push_back(recipe_part(item_id, grade, 1));
+			r1["inputs"] = in1;
+			r1["output"] = recipe_part(item_id, next, 1);
+			r1["symbol"] = dup_ready ? String::utf8("=") : String::utf8("…");
+			a1["recipe"] = r1;
+			alts.push_back(a1);
+
+			// 途径③ 跨道具催化淬炼（宝石 / 深海灵药）
+			const int cat_id = mt::upgrade_catalyst_for_book(book_id);
+			if (cat_id != mt::ITEM_NONE) {
+				const int cat_have = bag_count_of_item(cat_id);
+				const bool cat_ready = (cat_have >= 1);
+				const String cat_name = zh(mt::item_def(cat_id).name);
+				Dictionary a2;
+				a2["id"] = String("catalyst_forge");
+				a2["label"] = (cat_id == mt::ITEM_ELIXIR) ? zh("灵魂注能") : zh("宝石淬炼");
+				a2["action_text"] = (cat_id == mt::ITEM_ELIXIR) ? zh("灵药注能") : zh("宝石淬炼");
+				a2["desc"] = zh("融入 ") + cat_name + zh(" ×1 直接淬炼升阶（袋中 ")
+						+ num(cat_have) + zh("/1）");
+				a2["ready"] = cat_ready;
+				Dictionary r2;
+				Array in2;
+				in2.push_back(recipe_part(item_id, grade, 1));
+				in2.push_back(recipe_part(cat_id, 0, 1));
+				r2["inputs"] = in2;
+				r2["output"] = recipe_part(item_id, next, 1);
+				r2["symbol"] = cat_ready ? String::utf8("=") : String::utf8("…");
+				a2["recipe"] = r2;
+				alts.push_back(a2);
+			}
+		}
+		d["alt_paths"] = alts;
+		lines.push_back(zh("也可切换上方标签，通过【同名融合】或【宝石/灵药淬炼】升阶。"));
+		d["lines"] = lines;
 		return d;
 	}
 
-	// ---- 3. 红/蓝药水：两瓶同款同品级合一瓶，升一级
+	// ---- 3. 红/蓝药水：同款二合一 + 跨系调和深海灵药
 	if (mt::item_mergeable(item_id)) {
 		d["kind"] = "merge";
+		const int other_pot = (item_id == mt::ITEM_POTION_RED) ? mt::ITEM_POTION_BLUE : mt::ITEM_POTION_RED;
+		const int other_have = bag_count_of_item(other_pot);
+		const bool brew_ready = (other_have >= 1);
+		Array alts;
+		{
+			Dictionary ab;
+			ab["id"] = String("brew_elixir");
+			ab["label"] = zh("跨系调和");
+			ab["action_text"] = zh("调和灵药");
+			ab["desc"] = zh("红药水 + 蓝药水 调和为【深海灵药】（袋中")
+					+ zh(mt::item_def(other_pot).name) + zh(" ") + num(other_have) + zh("/1）");
+			ab["ready"] = brew_ready;
+			Dictionary rb;
+			Array inb;
+			inb.push_back(recipe_part(mt::ITEM_POTION_RED, 0, 1));
+			inb.push_back(recipe_part(mt::ITEM_POTION_BLUE, 0, 1));
+			rb["inputs"] = inb;
+			rb["output"] = recipe_part(mt::ITEM_ELIXIR, 0, 1);
+			rb["symbol"] = brew_ready ? String::utf8("=") : String::utf8("…");
+			ab["recipe"] = rb;
+			alts.push_back(ab);
+		}
+		d["alt_paths"] = alts;
+
 		if (mt::grade_capped(grade)) {
 			d["capped"] = true;
 			d["title"] = name + zh("：已是最高品级");
 			Array lines;
-			lines.push_back(zh("【红】是顶阶，不需要再合。"));
+			lines.push_back(zh("【红】是顶阶，不能再同款合成（仍可调和深海灵药）。"));
 			d["lines"] = lines;
 			return d;
 		}
-		// 数一数袋里同款同品级一共几瓶（含自己那一格）。
-		int same = 0;
-		for (int i = 0; i < m_bag_used; ++i) {
-			if (m_bag[i].id != item_id || m_bag[i].count <= 0) {
-				continue;
-			}
-			if (mt::grade_or_white(m_bag[i].grade) != grade) {
-				continue;
-			}
-			same += m_bag[i].count;
-		}
+		const int same = count_bag_same(item_id, grade);
 		const int next = mt::grade_next(grade);
-		// 摆在书页上时，它自己不算在袋子里的那两瓶里：袋里还得再有 1 瓶。
 		const int need = on_book ? 1 : 2;
 		const int have = same;
 		const bool ready = (have >= need);
@@ -4848,31 +5313,20 @@ Dictionary MagicGame::get_craft_info(int book_index, int bag_index) {
 		d["title"] = name + zh(" → 【") + zh(mt::grade_name(next)) + zh("】");
 		Array lines;
 		lines.push_back(zh("当前：") + zh(mt::grade_name(grade)) + zh("品级"));
-		lines.push_back(zh("两瓶同款同品级合成一瓶，效果升一级。"));
+		lines.push_back(zh("两瓶同款同品级合成一瓶升阶，或与异色药水调和为深海灵药。"));
 		if (on_book) {
 			lines.push_back(zh("袋里已有 ") + num(have) + zh(" 瓶同品级 —— ")
-					+ (ready ? zh("够了，点右上角的「合成」按钮。")
+					+ (ready ? zh("够了，点上方「合成」按钮。")
 							 : zh("还差 ") + num(missing) + zh(" 瓶。")));
 		} else {
 			lines.push_back(zh("袋里共 ") + num(have) + zh(" 瓶 —— ")
-					+ (ready ? zh("够了，点右上角的「合成」按钮。")
+					+ (ready ? zh("够了，点上方「合成」按钮。")
 							 : zh("还差 ") + num(missing) + zh(" 瓶。")));
 		}
 		d["lines"] = lines;
-		// ★ 第七十二改：合成画成**两条输入** `X + Y = Z`。
-		//
-		//   第二十九改画的是「同一瓶 ×2」（一条输入、用 count 表达），
-		//   理由是"避免面板宽度被撑爆"。但用户从一开始要的就是
-		//   「Z = X + Y + X 这样，X Y Z 代表道具的图标」——
-		//   **图标要一个个摆出来**，哪怕两个输入是同一件东西。
-		//
-		//   两条输入的 id 相同、各 count=1；`RecipeView` 会在中间画 `+`。
-		//   面板宽度：3 个图标(34px) + 2 个运算符(16px) + 间距 ≈ 200px，
-		//   而 craft_in_w ≈ 500px —— 放得下。
 		{
 			Dictionary rec;
 			Array ins;
-			// 需要几瓶就摆几个图标（合成恒为 2；升阶那条在别的分支）。
 			for (int k = 0; k < need; ++k) {
 				ins.push_back(recipe_part(item_id, grade, 1));
 			}
@@ -4884,8 +5338,38 @@ Dictionary MagicGame::get_craft_info(int book_index, int bag_index) {
 		return d;
 	}
 
-	// ---- 4. 其余（宝石、大剑、炸弹、灵药、卷轴…）：说明它既不能升也不能合
+	// ---- 4. 其余（宝石支持「攻防晶心凝聚」跨系配方，同时保留 kind="none" 兼容契约）
 	d["kind"] = "none";
+	if (item_id == mt::ITEM_GEM_ATK || item_id == mt::ITEM_GEM_DEF) {
+		const int other_gem = (item_id == mt::ITEM_GEM_ATK) ? mt::ITEM_GEM_DEF : mt::ITEM_GEM_ATK;
+		const int other_have = bag_count_of_item(other_gem);
+		const bool can_heart = (other_have >= 1);
+		d["title"] = name + zh("：可作淬炼催化或凝聚潮汐之心");
+		Array lines;
+		lines.push_back(zh("除直接镶嵌或摆上书页外，还可作为装备/炸弹的淬炼催化。"));
+		lines.push_back(zh("跨系合成：攻击宝石 + 防御宝石 → 潮汐之心（袋中")
+				+ zh(mt::item_def(other_gem).name) + zh(" ") + num(other_have) + zh("/1）"));
+		d["lines"] = lines;
+		Dictionary ah;
+		ah["id"] = String("gem_heart");
+		ah["label"] = zh("晶心凝聚");
+		ah["action_text"] = zh("凝聚潮汐之心");
+		ah["desc"] = zh("攻击宝石 + 防御宝石 融合凝聚为 1 颗【潮汐之心】");
+		ah["ready"] = can_heart;
+		Dictionary rh;
+		Array inh;
+		inh.push_back(recipe_part(mt::ITEM_GEM_ATK, 0, 1));
+		inh.push_back(recipe_part(mt::ITEM_GEM_DEF, 0, 1));
+		rh["inputs"] = inh;
+		rh["output"] = recipe_part(mt::ITEM_REVIVE, 1, 1);
+		rh["symbol"] = can_heart ? String::utf8("=") : String::utf8("…");
+		ah["recipe"] = rh;
+		Array alts;
+		alts.push_back(ah);
+		d["alt_paths"] = alts;
+		return d;
+	}
+
 	d["title"] = name + zh("：不能升阶，也不能合成");
 	Array lines;
 	if (has_book) {
@@ -4894,6 +5378,265 @@ Dictionary MagicGame::get_craft_info(int book_index, int bag_index) {
 		lines.push_back(zh("它没有品级成长，用掉或摆上书页就是这个效果。"));
 	}
 	d["lines"] = lines;
+	return d;
+}
+
+Dictionary MagicGame::craft_alt_recipe(String recipe_id, int book_index, int bag_index) {
+	clear_action_logs();
+	const bool on_book = (book_index >= 0);
+	int item_id = mt::ITEM_NONE;
+	int book_id = mt::BOOK_NONE;
+	int grade = 0;
+
+	if (on_book) {
+		if (book_index >= m_book_used) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("物件不存在");
+			return d;
+		}
+		book_id = m_book[book_index].id;
+		item_id = mt::book_to_item_id(book_id);
+		grade = mt::grade_or_white(m_book[book_index].grade);
+	} else {
+		if (bag_index < 0 || bag_index >= m_bag_used || m_bag[bag_index].count <= 0) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("物件不存在");
+			return d;
+		}
+		item_id = m_bag[bag_index].id;
+		book_id = mt::item_to_book_id(item_id);
+		grade = mt::grade_or_white(m_bag[bag_index].grade);
+	}
+
+	auto consume_one_bag_at = [&](int idx) {
+		m_bag[idx].count -= 1;
+		if (m_bag[idx].count <= 0) {
+			bag_remove_at(idx);
+		}
+	};
+
+	auto find_bag_item = [&](int want_id, int want_grade, int skip_idx) -> int {
+		for (int i = 0; i < m_bag_used; ++i) {
+			if (i == skip_idx || m_bag[i].id != want_id || m_bag[i].count <= 0) {
+				continue;
+			}
+			if (want_grade > 0 && mt::grade_or_white(m_bag[i].grade) != want_grade) {
+				continue;
+			}
+			return i;
+		}
+		return -1;
+	};
+
+	// ---- 1. 同名融合（装备 / 炸弹 / 潮汐之心 两件同品级合一）
+	if (recipe_id == "dup_fuse") {
+		if (!mt::book_upgradable(book_id) || item_id == mt::ITEM_NONE) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("这件东西不支持同名融合");
+			return d;
+		}
+		if (mt::grade_capped(grade)) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("已经是最高品级");
+			return d;
+		}
+		int partner = find_bag_item(item_id, grade, on_book ? -1 : bag_index);
+		bool same_slot = false;
+		if (partner < 0 && !on_book && m_bag[bag_index].count >= 2) {
+			partner = bag_index;
+			same_slot = true;
+		}
+		if (partner < 0) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("缺少同款同品级的融合素材");
+			return d;
+		}
+		const int want_grade = mt::grade_next(grade);
+		if (on_book) {
+			m_book[book_index].grade = want_grade;
+			consume_one_bag_at(partner);
+		} else if (same_slot) {
+			// 同格堆叠 >=2：扣 2 件，产出 1 件高品级
+			m_bag[bag_index].count -= 2;
+			if (m_bag[bag_index].count <= 0) {
+				bag_remove_at(bag_index);
+			}
+			bag_add(item_id, 1, nullptr, want_grade);
+		} else {
+			// 先升目标格，再扣伙伴格
+			if (m_bag[bag_index].count > 1) {
+				m_bag[bag_index].count -= 1;
+				consume_one_bag_at(partner);
+				bag_add(item_id, 1, nullptr, want_grade);
+			} else {
+				m_bag[bag_index].grade = want_grade;
+				consume_one_bag_at(partner);
+			}
+		}
+		refresh_passive_flags();
+		push_log(zh("同名融合成功：") + zh(mt::book_def(book_id).name)
+				+ zh(" 升至【") + zh(mt::grade_name(want_grade)) + zh("】品级"));
+		Dictionary d = make_result("book_upgraded", true);
+		d["recipe_id"] = recipe_id;
+		d["grade"] = want_grade;
+		d["grade_name"] = zh(mt::grade_name(want_grade));
+		d["grade_color"] = String::utf8(mt::grade_color(want_grade));
+		d["book"] = book_dict();
+		d["bag"] = bag_dict();
+		return d;
+	}
+
+	// ---- 2. 跨道具催化淬炼（宝石 / 灵药 直接淬炼升阶）
+	if (recipe_id == "catalyst_forge") {
+		if (!mt::book_upgradable(book_id) || item_id == mt::ITEM_NONE) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("这件东西不支持催化淬炼");
+			return d;
+		}
+		if (mt::grade_capped(grade)) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("已经是最高品级");
+			return d;
+		}
+		const int cat_id = mt::upgrade_catalyst_for_book(book_id);
+		const int cat_idx = (cat_id == mt::ITEM_NONE) ? -1 : find_bag_item(cat_id, 0, -1);
+		if (cat_idx < 0) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("缺少淬炼催化材料：") + zh(mt::item_def(cat_id).name);
+			return d;
+		}
+		const int want_grade = mt::grade_next(grade);
+		if (on_book) {
+			m_book[book_index].grade = want_grade;
+			consume_one_bag_at(cat_idx);
+		} else if (m_bag[bag_index].count > 1) {
+			m_bag[bag_index].count -= 1;
+			consume_one_bag_at(cat_idx);
+			bag_add(item_id, 1, nullptr, want_grade);
+		} else {
+			m_bag[bag_index].grade = want_grade;
+			consume_one_bag_at(cat_idx);
+		}
+		refresh_passive_flags();
+		push_log(zh("淬炼升阶成功：") + zh(mt::book_def(book_id).name)
+				+ zh(" 升至【") + zh(mt::grade_name(want_grade)) + zh("】品级"));
+		Dictionary d = make_result("book_upgraded", true);
+		d["recipe_id"] = recipe_id;
+		d["grade"] = want_grade;
+		d["grade_name"] = zh(mt::grade_name(want_grade));
+		d["grade_color"] = String::utf8(mt::grade_color(want_grade));
+		d["book"] = book_dict();
+		d["bag"] = bag_dict();
+		return d;
+	}
+
+	// ---- 3. 跨系调和：红药水 + 蓝药水 → 深海灵药
+	if (recipe_id == "brew_elixir") {
+		if (item_id != mt::ITEM_POTION_RED && item_id != mt::ITEM_POTION_BLUE) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("需要红药水与蓝药水调和");
+			return d;
+		}
+		const int other_pot = (item_id == mt::ITEM_POTION_RED) ? mt::ITEM_POTION_BLUE : mt::ITEM_POTION_RED;
+		const int other_idx = find_bag_item(other_pot, 0, -1);
+		if (other_idx < 0) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("袋中缺少") + zh(mt::item_def(other_pot).name);
+			return d;
+		}
+		if (on_book) {
+			book_remove_at(book_index);
+			consume_one_bag_at(other_idx);
+		} else {
+			const int hi = (bag_index > other_idx) ? bag_index : other_idx;
+			const int lo = (bag_index > other_idx) ? other_idx : bag_index;
+			consume_one_bag_at(hi);
+			consume_one_bag_at(lo);
+		}
+		bag_add(mt::ITEM_ELIXIR, 1, nullptr, 0);
+		refresh_passive_flags();
+		push_log(zh("跨系调和成功：获得【深海灵药】×1"));
+		Dictionary d = make_result("book_merged", true);
+		d["recipe_id"] = recipe_id;
+		d["item_id"] = mt::ITEM_ELIXIR;
+		d["book"] = book_dict();
+		d["bag"] = bag_dict();
+		return d;
+	}
+
+	// ---- 4. 材料提纯：2 × 同级升阶材料 → 1 × 高一级升阶材料
+	if (recipe_id == "refine_mat") {
+		const int next_mat = mt::next_upgrade_material(item_id);
+		if (on_book || next_mat == mt::ITEM_NONE) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("该材料无法继续提纯");
+			return d;
+		}
+		if (bag_count_of_item(item_id) < 2) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("需要 2 颗同级材料才能提纯");
+			return d;
+		}
+		// 扣掉 2 颗材料（支持同格堆叠或分格）
+		int need_rem = 2;
+		for (int i = m_bag_used - 1; i >= 0 && need_rem > 0; --i) {
+			if (m_bag[i].id != item_id || m_bag[i].count <= 0) {
+				continue;
+			}
+			const int take = (m_bag[i].count >= need_rem) ? need_rem : m_bag[i].count;
+			m_bag[i].count -= take;
+			need_rem -= take;
+			if (m_bag[i].count <= 0) {
+				bag_remove_at(i);
+			}
+		}
+		bag_add(next_mat, 1, nullptr, 0);
+		refresh_passive_flags();
+		push_log(zh("材料提纯成功：获得【") + zh(mt::item_def(next_mat).name) + zh("】×1"));
+		Dictionary d = make_result("book_upgraded", true);
+		d["recipe_id"] = recipe_id;
+		d["item_id"] = next_mat;
+		d["book"] = book_dict();
+		d["bag"] = bag_dict();
+		return d;
+	}
+
+	// ---- 5. 晶心凝聚：攻击宝石 + 防御宝石 → 潮汐之心
+	if (recipe_id == "gem_heart") {
+		if (item_id != mt::ITEM_GEM_ATK && item_id != mt::ITEM_GEM_DEF) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("需要攻击宝石与防御宝石凝聚");
+			return d;
+		}
+		const int other_gem = (item_id == mt::ITEM_GEM_ATK) ? mt::ITEM_GEM_DEF : mt::ITEM_GEM_ATK;
+		const int other_idx = find_bag_item(other_gem, 0, -1);
+		if (other_idx < 0) {
+			Dictionary d = make_result("book_fail", false);
+			d["reason"] = zh("袋中缺少") + zh(mt::item_def(other_gem).name);
+			return d;
+		}
+		if (on_book) {
+			book_remove_at(book_index);
+			consume_one_bag_at(other_idx);
+		} else {
+			const int hi = (bag_index > other_idx) ? bag_index : other_idx;
+			const int lo = (bag_index > other_idx) ? other_idx : bag_index;
+			consume_one_bag_at(hi);
+			consume_one_bag_at(lo);
+		}
+		bag_add(mt::ITEM_REVIVE, 1, nullptr, static_cast<int>(mt::GRADE_WHITE));
+		refresh_passive_flags();
+		push_log(zh("晶心凝聚成功：获得【潮汐之心】×1"));
+		Dictionary d = make_result("book_merged", true);
+		d["recipe_id"] = recipe_id;
+		d["item_id"] = mt::ITEM_REVIVE;
+		d["book"] = book_dict();
+		d["bag"] = bag_dict();
+		return d;
+	}
+
+	Dictionary d = make_result("book_fail", false);
+	d["reason"] = zh("未知的合成途径");
 	return d;
 }
 
@@ -5051,7 +5794,7 @@ bool MagicGame::apply_item_effect(int item_id, int grade, String &out_reason) {
 			// ★ 第六十一轮：削血改按比例（基准是怪物**满血**表值，不是剩余血量），
 			//   下限仍是旧的 400 —— 前几层怪血量不到 400，纯比例会把炸弹削成
 			//   17~80 点伤害，前期手感全变。
-			int rest = cur - mt::bomb_damage(static_cast<int>(m.hp));
+			int rest = cur - mt::bomb_damage_graded(static_cast<int>(m.hp), g);
 			// **炸弹永不击杀**：至少留 1 点血给玩家补刀。
 			// 若允许炸死，炸弹就成了"用金币直接换金币 + 经验"的刷资源工具，
 			// 战斗与成长曲线都会被绕开。
@@ -5069,13 +5812,27 @@ bool MagicGame::apply_item_effect(int item_id, int grade, String &out_reason) {
 			push_log(zh("展开回城卷轴，回到了本层入口"));
 			return true;
 		}
+		case mt::ITEM_COST_PEARL: {
+			m_cost_bonus += 1;
+			push_log(zh("吸收海魂扩容珠，武器 Cost 上限 +1（当前上限 ") + num(weapon_cost_cap()) + zh("）"));
+			return true;
+		}
 		case mt::ITEM_REVIVE:
 			// 被动道具，走到这里说明调用方漏判，不给用
 			out_reason = zh("被动生效，无需使用");
 			return false;
-		default:
+		default: {
+			const int bid = mt::item_to_book_id(item_id);
+			if (mt::book_is_weapon(bid)) {
+				const mt::BookItemDef &wd = mt::book_def(bid);
+				const int gain = mt::grade_atk_bonus(wd.atk_bonus, g);
+				m_atk += gain;
+				push_log(zh("研习") + zh(wd.name) + zh("，攻击 +") + num(gain));
+				return true;
+			}
 			out_reason = zh("道具不存在");
 			return false;
+		}
 	}
 }
 
@@ -5085,8 +5842,10 @@ bool MagicGame::try_revive() {
 	}
 	// 先消耗背包里的；背包没有再看书页上摆着的那颗。
 	bool consumed = false;
+	int used_grade = static_cast<int>(mt::GRADE_WHITE);
 	for (int i = 0; i < m_bag_used; ++i) {
 		if (m_bag[i].id == mt::ITEM_REVIVE) {
+			used_grade = mt::grade_or_white(m_bag[i].grade);
 			m_bag[i].count -= 1;
 			if (m_bag[i].count <= 0) {
 				bag_remove_at(i);
@@ -5098,15 +5857,24 @@ bool MagicGame::try_revive() {
 	if (!consumed) {
 		for (int i = 0; i < m_book_used; ++i) {
 			if (m_book[i].id == mt::BOOK_TIDE_HEART && m_book[i].durability_left > 0) {
+				used_grade = mt::grade_or_white(m_book[i].grade);
 				book_remove_at(i); // 一次性：直接摘下来
 				consumed = true;
 				break;
 			}
 		}
 	}
+	const int surge_pct = mt::revive_maxhp_surge_pct(used_grade);
+	if (surge_pct > 0) {
+		const int bonus = (m_max_hp * surge_pct) / 100;
+		m_max_hp += bonus;
+	}
 	m_hp = m_max_hp;
-	m_invincible_turns = 1;
-	push_log(zh("潮汐之心碎裂，你被潮水托回了人间（HP 回满，1 回合无敌）"));
+	m_invincible_turns = (used_grade >= static_cast<int>(mt::GRADE_PURPLE)) ? 2 : 1;
+	push_log(zh("潮汐之心碎裂，你被潮水托回了人间（HP 回满，")
+			+ num(m_invincible_turns) + zh(" 回合无敌")
+			+ (surge_pct > 0 ? (zh("，生命上限 +") + num(surge_pct) + zh("%")) : String())
+			+ zh("）"));
 	refresh_passive_flags();
 	return true;
 }
@@ -5343,6 +6111,7 @@ bool MagicGame::save_game(const String &path) {
 	root["gold"] = m_gold;
 	root["exp"] = m_exp;
 	root["level"] = m_level;
+	root["cost_bonus"] = m_cost_bonus;
 	root["key_yellow"] = m_key_yellow;
 	root["key_blue"] = m_key_blue;
 	root["key_red"] = m_key_red;
@@ -5350,6 +6119,11 @@ bool MagicGame::save_game(const String &path) {
 	// 第六十一轮：击杀计数决定材料掉落节奏，必须落盘 ——
 	// 否则读一次档就把「再打两只就掉」清零，玩家读档会变成更好的选择。
 	root["kills"] = m_kills;
+	Array floor_flags;
+	for (int f = 0; f < mt::MAX_FLOOR; ++f) {
+		floor_flags.push_back(static_cast<int>(m_floor_flags[f]));
+	}
+	root["floor_flags"] = floor_flags;
 	root["grid"] = grid_overrides;
 
 	// 背包：紧凑数组，只存非空格（契约 BAG_SPEC §6）
@@ -5377,6 +6151,7 @@ bool MagicGame::save_game(const String &path) {
 		e["cd"] = m_book[i].cooldown_left;
 		e["dur"] = m_book[i].durability_left;
 		e["grade"] = m_book[i].grade;
+		e["rot"] = mt::book_norm_rot(m_book[i].rot);
 		book_arr.push_back(e);
 	}
 	root["book"] = book_arr;
@@ -5457,11 +6232,19 @@ bool MagicGame::load_game(const String &path) {
 	m_gold = static_cast<int>(root.get("gold", 0));
 	m_exp = static_cast<int>(root.get("exp", 0));
 	m_level = static_cast<int>(root.get("level", 1));
+	m_cost_bonus = static_cast<int>(root.get("cost_bonus", 0));
 	m_key_yellow = static_cast<int>(root.get("key_yellow", 0));
 	m_key_blue = static_cast<int>(root.get("key_blue", 0));
 	m_key_red = static_cast<int>(root.get("key_red", 0));
 	m_victory = static_cast<bool>(root.get("victory", false));
 	m_kills = static_cast<int>(root.get("kills", 0));
+	{
+		const Array saved_flags = root.get("floor_flags", Array());
+		for (int f = 0; f < saved_flags.size() && f < mt::MAX_FLOOR; ++f) {
+			const int v = static_cast<int>(saved_flags[f]);
+			m_floor_flags[f] = static_cast<uint8_t>(v & 7);
+		}
+	}
 	m_shop_open = false;
 	// 读档后重抽货架：种子由存档里的楼层与金币派生，
 	// 保证同一份存档反复读取看到的是同一批商品（不落盘也能复现）。
@@ -5591,10 +6374,14 @@ bool MagicGame::load_game(const String &path) {
 			const mt::BookItemDef &def = mt::book_def(book_id);
 			const int x = static_cast<int>(ed.get("x", 0));
 			const int y = static_cast<int>(ed.get("y", 0));
-			if (!mt::book_fits(x, y, def.w, def.h) || m_book_used >= mt::BOOK_CELLS) {
+			const int norm_rot = mt::book_norm_rot(static_cast<int>(ed.get("rot", 0)));
+			int pw = 1;
+			int ph = 1;
+			mt::book_item_size(book_id, norm_rot, pw, ph);
+			if (!mt::book_fits(x, y, pw, ph) || m_book_used >= mt::BOOK_CELLS) {
 				continue;
 			}
-			if (book_cell_blocked(x, y, def.w, def.h, -1)) {
+			if (book_cell_blocked(x, y, pw, ph, -1)) {
 				continue; // 重叠 = 存档坏了，跳过该件
 			}
 			mt::BookPlacement &p = m_book[m_book_used];
@@ -5603,12 +6390,9 @@ bool MagicGame::load_game(const String &path) {
 			p.y = y;
 			p.cooldown_left = static_cast<int>(ed.get("cd", 0));
 			p.durability_left = static_cast<int>(ed.get("dur", def.durability));
-			// ★ 第六十一轮：老存档没有 grade 键。**默认必须给 GRADE_WHITE(1)，
-			//   不能给 0** —— 0 是 GRADE_NONE，grade_atk_pct 返回 0，武器加成会
-			//   直接归零，老玩家的剑当场变成废铁。
-			//   形状/数值对不上（手改存档）时也退回白级，绝不留下非法值。
 			const int g = static_cast<int>(ed.get("grade", static_cast<int>(mt::GRADE_WHITE)));
 			p.grade = mt::grade_valid(g) ? g : static_cast<int>(mt::GRADE_WHITE);
+			p.rot = norm_rot;
 			m_book_used += 1;
 		}
 	}
@@ -5641,4 +6425,263 @@ bool MagicGame::load_game(const String &path) {
 
 bool MagicGame::has_save(const String &path) const {
 	return FileAccess::file_exists(resolve_save_path(path));
+}
+
+// ============================================================================
+//  2.0 即时动作战斗桥接（Phase 1）
+//
+//  表现层的 CharacterBody2D 自由移动与弹幕碰撞在 Godot 物理引擎以 60fps 运行；
+//  一切规则真源（受击结算 / 潮汐之心复活 / 治疗 / 击杀金币经验升级与材料掉落 /
+//  拾取开箱开门切层）仍统一走这里，确保 HUD / 书页 / 存档永远一致。
+// ============================================================================
+Dictionary MagicGame::rt_take_damage(int raw_dmg, const String &source_name) {
+	clear_action_logs();
+	if (m_victory || is_game_over()) {
+		return make_result("none", false);
+	}
+	int dmg = 0;
+	if (raw_dmg > 0) {
+		const int mitigated = raw_dmg - (def_total() / 2);
+		dmg = (mitigated < 4) ? 4 : mitigated;
+		m_hp -= dmg;
+	}
+
+	bool revived = false;
+	if (m_hp <= 0) {
+		if (try_revive()) {
+			revived = true;
+			push_log(zh("遭到") + source_name + zh("重击，潮汐之心迸发潮光将你拉回！"));
+		} else {
+			m_hp = 0;
+			push_log(zh("你被") + source_name + zh("击倒了……"));
+			Dictionary d = make_result("game_over", true);
+			d["dmg"] = dmg;
+			d["hp"] = m_hp;
+			d["max_hp"] = m_max_hp;
+			d["revived"] = false;
+			d["game_over"] = true;
+			d["cause"] = source_name;
+			d["stats"] = stats_dict();
+			return d;
+		}
+	}
+
+	Dictionary d = make_result("rt_damage", true);
+	d["dmg"] = dmg;
+	d["hp"] = m_hp;
+	d["max_hp"] = m_max_hp;
+	d["revived"] = revived;
+	d["game_over"] = false;
+	d["stats"] = stats_dict();
+	return d;
+}
+
+Dictionary MagicGame::rt_heal(int amount, int max_hp_bonus) {
+	clear_action_logs();
+	if (m_victory || is_game_over()) {
+		return make_result("none", false);
+	}
+	if (max_hp_bonus > 0) {
+		m_max_hp += max_hp_bonus;
+		m_hp += max_hp_bonus;
+	}
+	const int before = m_hp;
+	if (amount > 0) {
+		m_hp = std::min(m_max_hp, m_hp + amount);
+	}
+	const int healed = m_hp - before;
+	Dictionary d = make_result("rt_heal", true);
+	d["healed"] = healed;
+	d["max_hp_bonus"] = max_hp_bonus;
+	d["hp"] = m_hp;
+	d["max_hp"] = m_max_hp;
+	d["stats"] = stats_dict();
+	return d;
+}
+
+Dictionary MagicGame::rt_kill_monster(int monster_id, int cell_x, int cell_y) {
+	clear_action_logs();
+	if (!mt::monster_id_valid(monster_id)) {
+		return make_result("none", false);
+	}
+	const mt::MonsterDef &m = mt::monster_table()[static_cast<std::size_t>(monster_id)];
+
+	// 若对应原始楼层格上有该怪，清成空地以同步 BOSS 门禁与存档
+	if (in_bounds(cell_x, cell_y)) {
+		mt::Cell &cell = cell_at(cell_x, cell_y);
+		if (cell.type == mt::TILE_MONSTER) {
+			cell.type = mt::TILE_EMPTY;
+			cell.monster_id = -1;
+			cell.monster_hp = 0;
+		}
+	}
+
+	m_gold += m.gold;
+	const int levels = apply_exp(m.exp);
+	if (mt::monster_is_boss(monster_id)) {
+		const int left = level_bosses_alive(m_floor);
+		if (left <= 0) {
+			push_log(zh(m.name) + zh("倒下了！通往上层的海门已经开启"));
+		} else {
+			push_log(zh(m.name) + zh("倒下了，但还有 ") + num(left) + zh(" 只守关 BOSS"));
+		}
+	} else {
+		push_log(zh("击败了") + zh(m.name) + zh("，获得 ") + num(m.gold) + zh(" 金币、") + num(m.exp) + zh(" 经验"));
+	}
+
+	Dictionary d = make_result("rt_kill", true);
+	d["monster_id"] = monster_id;
+	d["name"] = zh(m.name);
+	d["gold_gain"] = m.gold;
+	d["exp_gain"] = m.exp;
+	d["levels_gained"] = levels;
+	d["level_info"] = get_level_info();
+	const Dictionary drop = roll_material_drop();
+	if (!drop.is_empty()) {
+		d["material_drop"] = drop;
+	}
+	d["stats"] = stats_dict();
+	return d;
+}
+
+Dictionary MagicGame::rt_interact_cell(int cell_x, int cell_y) {
+	clear_action_logs();
+	if (m_victory || is_game_over() || !in_bounds(cell_x, cell_y)) {
+		return make_result("none", false);
+	}
+	mt::Cell &cell = cell_at(cell_x, cell_y);
+
+	if (cell.type == mt::TILE_EMPTY || cell.type == mt::TILE_WALL) {
+		return make_result("none", false);
+	}
+	if (cell.type == mt::TILE_FAKE_WALL) {
+		destroy_fake_wall(cell_x, cell_y);
+		Dictionary d = make_result("secret_wall", true);
+		d["x"] = cell_x;
+		d["y"] = cell_y;
+		d["stats"] = stats_dict();
+		return d;
+	}
+	if (cell.type == mt::TILE_NPC) {
+		Dictionary d = make_result("npc", true);
+		d["text"] = zh(npc_line(m_floor));
+		push_log(zh(npc_line(m_floor)));
+		d["stats"] = stats_dict();
+		return d;
+	}
+	if (cell.type == mt::TILE_SHOP) {
+		m_shop_open = true;
+		roll_shop_offers();
+		push_log(zh("商店老板：用金币换点实力吧。"));
+		Dictionary d = make_result("shop_open", true);
+		d["shop"] = shop_dict();
+		d["stats"] = stats_dict();
+		return d;
+	}
+	if (cell.type == mt::TILE_CHEST) {
+		int reward_tile = mt::TILE_POTION_RED;
+		int reward_count = 1;
+		roll_chest_reward(m_floor, reward_tile, reward_count);
+		if (reward_tile == mt::TILE_POTION_RED && m_hp >= m_max_hp) {
+			reward_tile = mt::TILE_GOLD;
+		}
+		const mt::TileMeta &rmeta = mt::tile_meta(reward_tile);
+		for (int k = 0; k < reward_count; ++k) {
+			switch (reward_tile) {
+				case mt::TILE_POTION_RED:
+					m_hp = std::min(m_max_hp, m_hp + mt::POTION_RED_HEAL);
+					break;
+				case mt::TILE_POTION_BLUE:
+					m_max_hp += mt::POTION_BLUE_MAXHP;
+					m_hp += mt::POTION_BLUE_MAXHP;
+					break;
+				case mt::TILE_KEY_YELLOW:
+					m_key_yellow += 1;
+					break;
+				case mt::TILE_KEY_BLUE:
+					m_key_blue += 1;
+					break;
+				case mt::TILE_KEY_RED:
+					m_key_red += 1;
+					break;
+				case mt::TILE_GEM_RED:
+					m_gem_atk_gain += mt::GEM_RED_ATK;
+					m_atk += mt::GEM_RED_ATK;
+					break;
+				case mt::TILE_GEM_BLUE:
+					m_gem_def_gain += mt::GEM_BLUE_DEF;
+					m_def += mt::GEM_BLUE_DEF;
+					break;
+				case mt::TILE_GOLD:
+					m_gold += mt::gold_for_floor(m_floor);
+					break;
+				case mt::TILE_SHIELD:
+					m_def += 4;
+					break;
+				default:
+					break;
+			}
+		}
+		cell.type = mt::TILE_EMPTY;
+		cell.monster_id = -1;
+		push_log(zh("打开宝箱：获得 ") + zh(rmeta.name)
+			+ (reward_count > 1 ? (zh(" ×") + num(reward_count)) : String()));
+		Dictionary r = make_result("chest", true);
+		r["chest"] = true;
+		r["reward"] = reward_tile;
+		r["reward_name"] = zh(rmeta.name);
+		r["reward_count"] = reward_count;
+		r["x"] = cell_x;
+		r["y"] = cell_y;
+		r["stats"] = stats_dict();
+		return r;
+	}
+
+	// 其余地块（拾取物 / 装备 / 钥匙 / 门 / 机关 / 楼梯 / 出口）复用 step_onto
+	Dictionary res = step_onto(cell_x, cell_y);
+	res["stats"] = stats_dict();
+	return res;
+}
+
+Dictionary MagicGame::rt_get_monster_def(int monster_id) const {
+	Dictionary d;
+	if (!mt::monster_id_valid(monster_id)) {
+		return d;
+	}
+	const mt::MonsterDef &m = mt::monster_table()[static_cast<std::size_t>(monster_id)];
+	d["id"] = monster_id;
+	d["name"] = zh(m.name);
+	d["sprite"] = zh(m.sprite);
+	d["hp"] = m.hp;
+	d["atk"] = m.atk;
+	d["def"] = m.def;
+	d["gold"] = m.gold;
+	d["exp"] = m.exp;
+	d["boss_kind"] = m.boss_kind;
+	d["is_boss"] = mt::monster_is_boss(monster_id);
+	d["speed"] = static_cast<double>(m.speed_x10) / 10.0;
+	d["accuracy"] = m.accuracy;
+	d["evasion"] = m.evasion;
+	return d;
+}
+
+Dictionary MagicGame::rt_grant_item(int item_id, int grade) {
+	clear_action_logs();
+	if (!mt::item_id_valid(item_id)) {
+		return make_result("bag_fail", false);
+	}
+	int slot = -1;
+	if (!bag_add(item_id, 1, &slot, grade)) {
+		push_log(zh("背包已满，无法收纳") + zh(mt::item_def(item_id).name));
+		Dictionary d = make_result("bag_full", false);
+		d["item_id"] = item_id;
+		return d;
+	}
+	push_log(zh("获得") + zh(mt::item_def(item_id).name) + zh("，已收入道具袋"));
+	Dictionary d = make_result("bag_moved", true);
+	d["item_id"] = item_id;
+	d["slot"] = slot;
+	d["count"] = m_bag[slot].count;
+	d["stats"] = stats_dict();
+	return d;
 }

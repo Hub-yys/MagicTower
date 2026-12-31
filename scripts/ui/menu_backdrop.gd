@@ -207,32 +207,36 @@ func _draw_ripples() -> void:
 		var amp: float = rp["amp"]
 		var ph: float = rp["phase"]
 		var col := C_ACCENT
-		col.a = float(rp["alpha"])
+		col.a = float(rp["alpha"]) * 0.52
 		var pts: PackedVector2Array = PackedVector2Array()
 		var x := 0.0
 		while x <= _vp.x:
 			pts.append(Vector2(x, base_y + sin(x * 0.004 + _t * 0.35 + ph) * amp))
-			x += 24.0
-		draw_polyline(pts, col, 2.0, true)
+			x += 20.0
+		draw_polyline(pts, col, 1.4, true)
 
 
 func _draw_shafts() -> void:
+	# 三层叠加柔边光柱（替代原先硬边实心梯形，呈现真实水下丁达尔光束）
 	for sh in _shafts:
 		var lean: float = sh["lean"] + sin(_t * 0.22 + float(sh["phase"])) * 0.05
-		var x: float = sh["x"] + sin(_t * 0.31 + float(sh["phase"])) * 18.0
+		var cx: float = float(sh["x"]) + float(sh["w"]) * 0.3 + sin(_t * 0.31 + float(sh["phase"])) * 18.0
 		var w: float = sh["w"]
-		# 明暗呼吸
-		var breathe: float = 0.75 + 0.25 * sin(_t * 0.5 + float(sh["phase"]))
-		var col := C_SHAFT
-		col.a = float(sh["alpha"]) * breathe
-		# 上窄下宽的梯形（从上往下扩散）
-		var poly: PackedVector2Array = PackedVector2Array([
-			Vector2(x, -60.0),
-			Vector2(x + w * 0.45, -60.0),
-			Vector2(x + w + lean * _vp.y, _vp.y + 40.0),
-			Vector2(x + lean * _vp.y, _vp.y + 40.0),
-		])
-		draw_colored_polygon(poly, col)
+		var breathe: float = 0.78 + 0.22 * sin(_t * 0.5 + float(sh["phase"]))
+		var base_a: float = float(sh["alpha"]) * breathe * 0.42
+		for layer in range(3):
+			var spread_k := 1.45 - float(layer) * 0.38
+			var tw := w * 0.48 * spread_k
+			var bw := w * 1.15 * spread_k
+			var col := C_SHAFT
+			col.a = base_a * (0.28 if layer == 0 else (0.36 if layer == 1 else 0.44))
+			var poly := PackedVector2Array([
+				Vector2(cx - tw * 0.5, -60.0),
+				Vector2(cx + tw * 0.5, -60.0),
+				Vector2(cx + bw * 0.5 + lean * _vp.y, _vp.y + 40.0),
+				Vector2(cx - bw * 0.5 + lean * _vp.y, _vp.y + 40.0),
+			])
+			draw_colored_polygon(poly, col)
 
 
 func _draw_motes() -> void:
@@ -263,6 +267,11 @@ func _draw_jellies() -> void:
 		var pulse: float = 1.0 + 0.12 * sin(_t * freq * 1.6 + ph)
 		var r: float = 26.0 * sc * pulse
 		var seg: int = 22
+
+		# 生物微光外晕
+		var halo := col
+		halo.a = float(j["alpha"]) * 0.14
+		draw_circle(Vector2(x, y - r * 0.08), r * 1.48, halo)
 
 		# 伞盖（半圆 + 下沿波浪）
 		var pts: PackedVector2Array = PackedVector2Array()

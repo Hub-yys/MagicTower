@@ -83,8 +83,8 @@ func _run() -> void:
 	var tiles: Array = codex.get("tiles", [])
 	_ok(mobs.size() == 82, "图鉴怪物 82 条（58 杂兵 + 24 BOSS，实际 %d）" % mobs.size())
 	# 新增地图/商店可获得的淬毒短匕、骨刺长矛后，道具表 15 → 17 条。
-	_ok(items.size() == 17, "图鉴道具 17 条（实际 %d）" % items.size())
-	_ok(books.size() == 12, "图鉴书页物件 12 条（实际 %d）" % books.size())
+	_ok(items.size() == 33, "图鉴道具 33 条（含 18 把武器与海魂扩容珠，实际 %d）" % items.size())
+	_ok(books.size() == 27, "图鉴书页物件 27 条（实际 %d）" % books.size())
 	_ok(grades.size() == 6, "图鉴品级 6 档（实际 %d）" % grades.size())
 	_ok(keys.size() == 3, "图鉴钥匙 3 种（实际 %d）" % keys.size())
 	_ok(tiles.size() == 22, "图鉴场景物件 22 种（23 种地块去掉怪物，实际 %d）" % tiles.size())
@@ -148,9 +148,9 @@ func _run() -> void:
 			up_mats.append(u)
 		elif String(u.get("kind", "")) == "equipment":
 			up_gear.append(u)
-	_ok(upgrades.size() == 9, "升阶图鉴 9 条（5 材料 + 4 装备，实际 %d）" % upgrades.size())
+	_ok(upgrades.size() == 26, "升阶图鉴 26 条（5 材料 + 21 可升阶装备/圣物，实际 %d）" % upgrades.size())
 	_ok(up_mats.size() == 5, "升阶材料 5 条（实际 %d）" % up_mats.size())
-	_ok(up_gear.size() == 4, "可升阶装备 4 条（实际 %d）" % up_gear.size())
+	_ok(up_gear.size() == 21, "可升阶装备/圣物 21 条（18 武器 + 重盾 + 炸弹 + 潮汐之心，实际 %d）" % up_gear.size())
 	var green_mat := {}
 	for u in up_mats:
 		if int(u.get("target_grade", -1)) == 2:
@@ -165,8 +165,8 @@ func _run() -> void:
 		"淬潮石商店价 60（实际 %d）" % int(green_mat.get("shop_price", -1)))
 	_ok(int(green_mat.get("drop_kill_every", -1)) == 3,
 		"淬潮石每 3 次击杀掉落（实际 %d）" % int(green_mat.get("drop_kill_every", -1)))
-	_ok((green_mat.get("targets", []) as Array).size() == 4,
-		"淬潮石列出 4 种可升阶装备")
+	_ok((green_mat.get("targets", []) as Array).size() == 21,
+		"淬潮石列出 21 种可升阶装备/圣物")
 	var sword_up := {}
 	var shield_up := {}
 	for u in up_gear:
@@ -238,8 +238,9 @@ func _run() -> void:
 		_main.call("_on_menu_new_game")
 		await _wait(0.4)
 		_ok(not bool(_main.get("_title_screen")), "开始游戏后 _title_screen = false")
+		var arena_node: Node = _main.get_node_or_null("ArenaHost") if bool(_main.get("_realtime_mode")) else _main.get_node_or_null("Board")
 		var shown := {
-			"Board": _main.get_node_or_null("Board"),
+			"Arena/Board": arena_node,
 			"TopBar": _main.get_node_or_null("TopBar"),
 			"HeroPanel": _main.get_node_or_null("HeroPanel"),
 			"BookPanel": _main.get_node_or_null("BookPanel"),
@@ -254,8 +255,8 @@ func _run() -> void:
 		#   按 Esc 就变成整块黑屏，而上面所有断言依然全绿。
 		_menu.call("open", false, 0)
 		await _wait(0.2)
-		var bd: CanvasItem = _main.get_node_or_null("Board") as CanvasItem
-		_ok(bd != null and bd.visible, "暂停菜单开着时棋盘仍然可见（不误用标题逻辑）")
+		var bd: CanvasItem = arena_node as CanvasItem
+		_ok(bd != null and bd.visible, "暂停菜单开着时战场仍然可见（不误用标题逻辑）")
 		_menu.call("close")
 		await _wait(0.1)
 
@@ -346,42 +347,47 @@ func _run() -> void:
 		"图鉴怪物详情含名字「%s」" % String(m0.get("name", "")))
 	_ok(detail.contains(str(int(m0.get("hp", -1)))),
 		"图鉴怪物详情含 HP %d" % int(m0.get("hp", -1)))
-	# 「道具」页现在是**合并后**的条目（道具 + 书页物件 + 场景地块，按贴图去重），
-	# 所以要先切到那一页再取行，不能拿 items[0] 直接喂给格式化函数。
+	# 「道具」页整合了可收集道具（12 件）+ 升阶圣物（5 种）+ 六品级进化图鉴（48 件），
+	# 且彻底剔除了门、钥匙、墙、地板等场景地块。
 	_menu.set("_codex_tab", 1)
+	_menu.set("_codex_item_filter", 0)
 	_menu.call("_rebuild")
-	await _wait(0.1)
+	await _wait(0.15)
 	var obj_rows: Array = _menu.call("_codex_rows_for_tab")
 	var d_item := ""
+	var has_door_or_key := false
 	for r in obj_rows:
-		if String(r.get("sprite", "")) == String(items[0].get("sprite", "")):
+		var sp := String(r.get("sprite", ""))
+		if sp.begins_with("door_") or sp.begins_with("key_") or sp == "wall" or sp == "floor":
+			has_door_or_key = true
+		if sp == String(items[0].get("sprite", "")):
 			d_item = String(_menu.call("_format_codex_entry", 1, r))
+	_ok(not has_door_or_key, "「道具」页不再包含门、钥匙、墙、地板等场景物件")
 	_ok(d_item.length() > 0 and d_item.contains(String(items[0].get("name", ""))),
 		"图鉴道具详情含名字「%s」" % String(items[0].get("name", "")))
 
-	# 原有「道具」页里也能直接查到升阶材料，但不能再误写成「可摆上书页」。
+	# 升阶圣物材料在「道具」页中可直接查看
 	var mat_obj: Dictionary = {}
 	for r in obj_rows:
 		if String(r.get("sprite", "")) == "gem_up_green":
 			mat_obj = r
-	_ok(not mat_obj.is_empty(), "「道具」页仍能找到淬潮石")
+	_ok(not mat_obj.is_empty(), "「道具」页能找到淬潮石")
 	if not mat_obj.is_empty():
 		var mat_obj_tip: String = String(_menu.call("_format_codex_entry", 1, mat_obj))
 		_ok(mat_obj_tip.contains("【材料】淬潮石")
 				and mat_obj_tip.contains("【绿】品级")
 				and mat_obj_tip.contains("不能摆上书页")
-				and not mat_obj_tip.contains("摆上书页 / 用来升阶"),
-			"升阶材料详情写明用途/目标品级，不再误称可摆上书页")
+				and mat_obj_tip.contains("提纯"),
+			"升阶材料详情写明用途、目标品级与提纯途径")
 
-	# 「升级」页：Qoder 六品级图鉴。9 系列 × 6 品级 = 54 张卡片，
-	# 数据来自 assets/codex/upgraded_items.json，图标是 Qoder 原稿的 54 枚 256×256 PNG。
-	_menu.set("_codex_tab", 2)
+	# 六品级进化图鉴已并入「道具」页（8 实装系列 × 6 品级 = 48 张重绘高清图标）
+	_menu.set("_codex_item_filter", 3)
 	_menu.call("_rebuild")
 	await _wait(0.15)
 	var upgrade_rows: Array = _menu.call("_codex_rows_for_tab")
-	_ok(upgrade_rows.size() == 54, "「升级」页显示 54 张 Qoder 六品级卡片（实际 %d）" % upgrade_rows.size())
-	var series_complete := upgrade_rows.size() == 54
-	var textures_ok := upgrade_rows.size() == 54
+	_ok(upgrade_rows.size() == 48, "「道具 → 进化图鉴」显示 48 张重绘六品级卡片（实际 %d）" % upgrade_rows.size())
+	var series_complete := upgrade_rows.size() == 48
+	var textures_ok := upgrade_rows.size() == 48
 	var slib = load("res://scripts/core/sprite_lib.gd")
 	for i in range(upgrade_rows.size()):
 		var ur: Dictionary = upgrade_rows[i]
@@ -389,49 +395,46 @@ func _run() -> void:
 			series_complete = false
 		if slib == null or slib.tex(String(ur.get("sprite", ""))) == null:
 			textures_ok = false
-	_ok(series_complete, "每系列 6 行依次是白/绿/蓝/紫/金/红（共 9 个系列）")
-	_ok(textures_ok, "54 枚 Qoder 升级后造型图标都能加载")
+	_ok(series_complete, "每系列 6 阶依次是白/绿/蓝/紫/金/红（共 8 个实装系列）")
+	_ok(textures_ok, "48 枚重绘进化图标全部正常加载")
 	var green_tip := ""
 	var red_tip := ""
 	for r in upgrade_rows:
 		if String(r.get("sprite", "")) == "upgraded/01_sword_g1":
-			green_tip = String(_menu.call("_format_codex_entry", 2, r))
+			green_tip = String(_menu.call("_format_codex_entry", 1, r))
 		elif String(r.get("sprite", "")) == "upgraded/01_sword_g5":
-			red_tip = String(_menu.call("_format_codex_entry", 2, r))
-	_ok(green_tip.contains("【六品级图鉴 · 攻击】翠藻战刃")
-			and green_tip.contains("深海大剑系列　绿品（2/6）")
-			and green_tip.contains("ATK +70")
-			and green_tip.contains("斩击伤害 +5%")
-			and green_tip.contains("Qoder 美术设计稿"),
-		"绿色升级后大剑「翠藻战刃」浮层含系列/品级/设计属性与效果")
-	_ok(red_tip.contains("【六品级图鉴 · 攻击】炽血海皇剑")
-			and red_tip.contains("红品（6/6）")
-			and red_tip.contains("ATK +200")
-			and red_tip.contains("吸血 30%")
-			and red_tip.contains("HP<20% 直接斩杀"),
-		"红色升级后大剑「炽血海皇剑」浮层显示红品设计效果")
-	_ok(upgrade_rows.size() == 54
-			and String(upgrade_rows[24].get("sprite", "")) == "upgraded/05_potion_red_g0"
-			and String(upgrade_rows[53].get("sprite", "")) == "upgraded/09_core_g5",
-		"Qoder 九系列顺序与首尾造型映射正确（红药水→潮汐核心）")
-	# 标签按钮齐全且可点（文字取自真实按钮，不靠内部变量）。
+			red_tip = String(_menu.call("_format_codex_entry", 1, r))
+	_ok(green_tip.contains("翠藻战刃")
+			and green_tip.contains("深海大剑系列")
+			and green_tip.contains("+70"),
+		"绿色大剑「翠藻战刃」浮层含系列/品级/属性")
+	_ok(red_tip.contains("炽血海皇剑")
+			and red_tip.contains("红品")
+			and red_tip.contains("+200")
+			and red_tip.contains("吸血 30%"),
+		"红色大剑「炽血海皇剑」浮层含红品效果")
+	_ok(upgrade_rows.size() == 48
+			and String(upgrade_rows[18].get("sprite", "")) == "upgraded/04_spear_g0"
+			and String(upgrade_rows[47].get("sprite", "")) == "upgraded/08_revive_g5",
+		"八系列顺序与首尾造型映射正确（含骨刺长矛→潮汐之心）")
+	# 顶部主标签仅含「怪物 / 道具」（不再有独立的「升级」主标签）
 	var codex_tab_labels: Array = _menu_button_labels()
-	_ok(codex_tab_labels.has("怪物") and codex_tab_labels.has("道具") and codex_tab_labels.has("升级"),
-		"图鉴标签含「怪物 / 道具 / 升级」：%s" % str(codex_tab_labels))
+	_ok(codex_tab_labels.has("怪物") and codex_tab_labels.has("道具") and not codex_tab_labels.has("升级"),
+		"图鉴主标签精简为「怪物 / 道具」（无独立「升级」页）：%s" % str(codex_tab_labels))
 	var codex_grid: GridContainer = _menu.get("_codex_list")
 	_ok(codex_grid != null and codex_grid.columns == 6,
-		"「升级」页用 6 列网格（每行一个系列的六种品级）")
+		"进化图鉴区用 6 列网格（每行一个系列的六种品级）")
 	# 悬浮素材时，浮层不应挡住正在看的卡片。
 	await _wait(0.1)
 	_menu.call("_show_codex_detail", 1)
 	await _wait(0.1)
 	var tooltip: Control = _menu.get("_codex_tooltip")
-	var codex_list: GridContainer = _menu.get("_codex_list")
-	if tooltip != null and codex_list != null and codex_list.get_child_count() > 1:
-		var card1: Control = codex_list.get_child(1)
+	var codex_cards: Array = _menu.get("_codex_cards")
+	if tooltip != null and codex_cards.size() > 1:
+		var card1: Control = codex_cards[1]
 		var overlap: Rect2 = tooltip.get_global_rect().intersection(card1.get_global_rect())
 		_ok(overlap.get_area() <= 1.0,
-			"Qoder 升级造型浮层不遮挡悬浮卡片（交叠面积 %.1f）" % overlap.get_area())
+			"进化造型浮层不遮挡悬浮卡片（交叠面积 %.1f）" % overlap.get_area())
 	_menu.call("close")
 
 	print("---- 收尾 ----")

@@ -56,14 +56,37 @@ const FS_VERDICT_R := 0.0307   ## 13px
 var _box: Panel
 var _portrait: TextureRect
 var _title: Label
+var _title_bar: ColorRect
 var _name_label: Label
 var _hp_label: Label
 var _atk_label: Label
 var _def_label: Label
 var _reward_label: Label
+var _verdict_bg: Panel
 var _verdict_label: Label
 var _empty_label: Label
+var _empty_decor: Control
 var _detail_root: Control
+
+
+## 空态时的精致深海罗盘微饰（纯视觉，不挡点击）。
+class EmptyRadar extends Control:
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.42
+		if r < 6.0:
+			return
+		var col := Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.22)
+		var col_dim := Color(MtPalette.BORDER.r, MtPalette.BORDER.g, MtPalette.BORDER.b, 0.24)
+		draw_arc(c, r, 0.0, TAU, 36, col_dim, 1.5, true)
+		draw_arc(c, r * 0.62, 0.0, TAU, 28, col, 1.2, true)
+		draw_line(c + Vector2(-r * 1.15, 0.0), c + Vector2(r * 1.15, 0.0), col_dim, 1.0)
+		draw_line(c + Vector2(0.0, -r * 1.15), c + Vector2(0.0, r * 1.15), col_dim, 1.0)
+		var d := r * 0.16
+		draw_colored_polygon(PackedVector2Array([
+			c + Vector2(0.0, -d), c + Vector2(d, 0.0),
+			c + Vector2(0.0, d), c + Vector2(-d, 0.0),
+		]), Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.42))
 
 ## _build() 期间算出来、_add_row() 要用的尺度（避免重复推算）。
 var _u := 422.8
@@ -110,13 +133,16 @@ func _rebuild() -> void:
 	_box = null
 	_portrait = null
 	_title = null
+	_title_bar = null
 	_name_label = null
 	_hp_label = null
 	_atk_label = null
 	_def_label = null
 	_reward_label = null
+	_verdict_bg = null
 	_verdict_label = null
 	_empty_label = null
+	_empty_decor = null
 	_detail_root = null
 	_build()
 
@@ -145,30 +171,68 @@ func _build() -> void:
 	_fs_tag = fs_tag
 	_fs_value = fs_value
 
-	var panel := UiKit.make_panel(Vector2(w, h), MtPalette.PANEL, MtPalette.BORDER, 12)
+	var y_title: float = maxf(4.0, u * Y_TITLE_R)
+	var y_sep: float = maxf(y_title + float(fs_title) * 1.5, u * Y_SEP_R)
+
+	var panel := UiKit.make_glass_panel(Vector2(w, h), MtPalette.PANEL_GLASS,
+		MtPalette.BORDER_SOFT, 12, y_sep, MtPalette.ACCENT, 12, true)
 	panel.size = Vector2(w, h)
 	add_child(panel)
 
-	var y_title: float = maxf(4.0, u * Y_TITLE_R)
-	_title = UiKit.make_label("怪物信息", fs_title, MtPalette.DIM)
-	_title.position = Vector2(pad, y_title)
-	_title.size = Vector2(inner_w, maxf(float(fs_title) * 1.5, u * 0.05))
+	var title_h := maxf(float(fs_title) * 1.5, u * 0.05)
+	_title_bar = ColorRect.new()
+	_title_bar.color = MtPalette.BORDER
+	_title_bar.position = Vector2(pad, y_title + title_h * 0.20)
+	_title_bar.size = Vector2(maxf(3.0, w * 0.007), title_h * 0.60)
+	_title_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(_title_bar)
+
+	_title = UiKit.make_label("怪物信息", fs_title, Color(MtPalette.TEXT.r, MtPalette.TEXT.g, MtPalette.TEXT.b, 0.88))
+	_title.position = Vector2(pad + _title_bar.size.x + 8.0, y_title)
+	_title.size = Vector2(inner_w - 14.0, title_h)
+	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	panel.add_child(_title)
 
-	var y_sep: float = maxf(y_title + float(fs_title) * 1.5, u * Y_SEP_R)
-	var sep := UiKit.make_separator(inner_w)
+	var sep := UiKit.make_soft_divider(inner_w,
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.42), false)
 	sep.position = Vector2(pad, y_sep)
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(sep)
 
-	# ---- 「前方没有怪物」占位（没有怪时显示，位置在分隔线下方居中偏上）
-	var empty_top: float = maxf(y_sep + u * 0.02, u * Y_EMPTY_R)
-	_empty_label = UiKit.make_label("前方没有怪物", fs_tag, MtPalette.DIM)
-	_empty_label.position = Vector2(pad, empty_top)
-	_empty_label.size = Vector2(inner_w, maxf(float(fs_tag) * 1.8, u * 0.06))
+	# ---- 「前方没有怪物」占位（居中排布：深海罗盘微饰 + 主文案 + 操作引导）
+	var body_top: float = maxf(y_sep + u * 0.012, u * BOX_TOP_R)
+	var body_bottom: float = h - maxf(6.0, pad * 0.6)
+	var body_h: float = maxf(24.0, body_bottom - body_top)
+
+	var radar_sz := clampf(minf(inner_w * 0.26, body_h * 0.22), 36.0, 96.0)
+	var empty_mid_y := body_top + body_h * 0.44
+	_empty_decor = Control.new()
+	_empty_decor.position = Vector2.ZERO
+	_empty_decor.size = Vector2(w, h)
+	_empty_decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(_empty_decor)
+
+	var radar := EmptyRadar.new()
+	radar.position = Vector2(pad + (inner_w - radar_sz) * 0.5, empty_mid_y - radar_sz - 12.0)
+	radar.size = Vector2(radar_sz, radar_sz)
+	radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_empty_decor.add_child(radar)
+
+	var empty_h := maxf(float(fs_name) * 1.6, u * 0.065)
+	_empty_label = UiKit.make_label("前方没有怪物", fs_name, Color(MtPalette.TEXT.r, MtPalette.TEXT.g, MtPalette.TEXT.b, 0.72))
+	_empty_label.position = Vector2(pad, empty_mid_y)
+	_empty_label.size = Vector2(inner_w, empty_h)
 	_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	panel.add_child(_empty_label)
+
+	var empty_sub := UiKit.make_label("靠近怪物或左/右键点击地图怪物\n即可查看属性与胜负预判",
+		maxi(9, fs_reward), Color(MtPalette.DIM.r, MtPalette.DIM.g, MtPalette.DIM.b, 0.76))
+	empty_sub.position = Vector2(pad, empty_mid_y + empty_h + 6.0)
+	empty_sub.size = Vector2(inner_w, maxf(float(fs_reward) * 3.4, u * 0.12))
+	empty_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	empty_sub.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	empty_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_empty_decor.add_child(empty_sub)
 
 	# ---- 详情根节点（有怪物时显示）
 	_detail_root = Control.new()
@@ -178,37 +242,27 @@ func _build() -> void:
 	_detail_root.visible = false
 	panel.add_child(_detail_root)
 
-	# ---- 内容块流式排版
-	var body_top: float = maxf(y_sep + u * 0.012, u * BOX_TOP_R)
-	var body_bottom: float = h - maxf(6.0, pad * 0.6)
-	var body_h: float = maxf(24.0, body_bottom - body_top)
+	# ---- 内容块流式排版（立绘 → 名字 → 3列属性卡 → 奖励胶囊 → 胜负徽章）
+	var side: float = clampf(body_h * PORTRAIT_BODY_R, 8.0, inner_w * 0.72)
 
-	# 立绘框边长：按 body 高度的 0.42，且不超过可用宽度
-	var side: float = clampf(body_h * PORTRAIT_BODY_R, 8.0, inner_w)
+	var name_h: float = maxf(float(fs_name) * 1.6, u * 0.068)
+	var stat_card_h: float = maxf(float(fs_tag + fs_value) * 1.55, u * 0.155)
+	var reward_h: float = maxf(float(fs_reward) * 2.1, u * 0.072)
+	var verdict_h: float = maxf(float(fs_verdict) * 3.0, u * 0.115)
 
-	var name_h: float = maxf(float(fs_name) * 1.5, u * NAME_H_R)
-	var row_h: float = maxf(float(fs_value) * 1.40, u * ROW_H_R)
-	var row_step: float = maxf(row_h + 2.0, u * ROW_STEP_R)
-	_row_h = row_h
-	var reward_h: float = maxf(float(fs_reward) * 1.7, u * REWARD_H_R)
-	var verdict_h: float = maxf(float(fs_verdict) * 3.2, u * VERDICT_H_R)
+	var gap_name: float = u * 0.022
+	var gap_rows: float = u * 0.024
+	var gap_small: float = u * 0.020
 
-	var gap_name: float = u * GAP_NAME_R
-	var gap_rows: float = u * GAP_ROWS_R
-	var gap_small: float = u * GAP_ROWS_R
-
-	# 立绘 → 名字 → 三行数值 → 奖励 → 结论
 	var fixed_sum: float = side + gap_name + name_h + gap_rows \
-		+ row_step * 2.0 + row_h + gap_small + reward_h + gap_small + verdict_h
+		+ stat_card_h + gap_small + reward_h + gap_small + verdict_h
 	var spare: float = body_h - fixed_sum
 	var k: float = 1.0
 	if spare < 0.0:
-		# 太矮：整体等比收缩（字号跟着缩，保证行高仍放得下字）
 		k = maxf(0.30, body_h / fixed_sum)
 		side *= k
 		name_h *= k
-		row_h *= k
-		row_step *= k
+		stat_card_h *= k
 		reward_h *= k
 		verdict_h *= k
 		gap_name *= k
@@ -222,42 +276,45 @@ func _build() -> void:
 		fs_verdict = maxi(8, int(round(float(fs_verdict) * k)))
 		_fs_tag = fs_tag
 		_fs_value = fs_value
-		_row_h = row_h
 
-	# 富余空间：一半并进间隙（上限 u*0.03/个），剩下的上下居中
-	var extra: float = 0.0
 	if spare > 0.0:
-		extra = clampf(spare / 8.0, 0.0, u * 0.030)
+		var extra := clampf(spare / 7.0, 0.0, u * 0.026)
 		gap_name += extra
 		gap_rows += extra
 		gap_small += extra
-		gap_small += extra
 	var used: float = side + gap_name + name_h + gap_rows \
-		+ row_step * 2.0 + row_h + gap_small + reward_h + gap_small + verdict_h
+		+ stat_card_h + gap_small + reward_h + gap_small + verdict_h
 	var y: float = body_top + maxf(0.0, (body_h - used) * 0.5)
 
-	# 立绘框
+	# 立绘舞台框（深海凹槽，边框随胜负动态着色）
 	var box_w: float = minf(side, inner_w)
 	var box_x: float = pad + (inner_w - box_w) * 0.5
 	_box = Panel.new()
 	_box.position = Vector2(box_x, y)
 	_box.size = Vector2(box_w, side)
 	_box.add_theme_stylebox_override("panel",
-		UiKit.panel_style(Color(0.10, 0.05, 0.10, 0.75), MtPalette.BORDER, 1, 8))
+		UiKit.well_style(MtPalette.PANEL_WELL, MtPalette.BORDER_SOFT, 12))
 	_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_detail_root.add_child(_box)
+
+	var stage_rim := UiKit.make_soft_divider(maxf(8.0, box_w - 24.0),
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.35), true)
+	stage_rim.position = Vector2(12.0, 2.0)
+	_box.add_child(stage_rim)
 
 	_portrait = TextureRect.new()
 	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_portrait.position = Vector2(4, 4)
-	_portrait.size = Vector2(maxf(1.0, box_w - 8.0), maxf(1.0, side - 8.0))
+	_portrait.position = Vector2(8, 8)
+	_portrait.size = Vector2(maxf(1.0, box_w - 16.0), maxf(1.0, side - 16.0))
 	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_box.add_child(_portrait)
 	y += side + gap_name
 
 	# 名字
-	_name_label = UiKit.make_label("", fs_name, MtPalette.DANGER)
+	_name_label = UiKit.make_label("", maxi(fs_name + 2, fs_name), MtPalette.DANGER)
+	_name_label.add_theme_color_override("font_outline_color", Color(0.01, 0.04, 0.06, 0.85))
+	_name_label.add_theme_constant_override("outline_size", 3)
 	_name_label.position = Vector2(pad, y)
 	_name_label.size = Vector2(inner_w, name_h)
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -265,45 +322,83 @@ func _build() -> void:
 	_detail_root.add_child(_name_label)
 	y += name_h + gap_rows
 
-	# 三条数值
-	_hp_label = _add_row(_detail_root, "生命", y, MtPalette.HP)
-	_atk_label = _add_row(_detail_root, "攻击", y + row_step, MtPalette.ATK_COLOR)
-	_def_label = _add_row(_detail_root, "防御", y + row_step * 2.0, MtPalette.DEF_COLOR)
-	y += row_step * 2.0 + row_h + gap_small
+	# 三列紧凑属性卡（生命 / 攻击 / 防御）
+	var card_gap := maxf(6.0, inner_w * 0.025)
+	var card_w := (inner_w - card_gap * 2.0) / 3.0
+	_hp_label = _add_stat_card(_detail_root, "生命", pad, y, card_w, stat_card_h, MtPalette.HP)
+	_atk_label = _add_stat_card(_detail_root, "攻击", pad + card_w + card_gap, y, card_w, stat_card_h, MtPalette.ATK_COLOR)
+	_def_label = _add_stat_card(_detail_root, "防御", pad + (card_w + card_gap) * 2.0, y, card_w, stat_card_h, MtPalette.DEF_COLOR)
+	y += stat_card_h + gap_small
 
-	# 奖励
-	_reward_label = UiKit.make_label("", fs_reward, MtPalette.GOLD)
-	_reward_label.position = Vector2(pad, y)
-	_reward_label.size = Vector2(inner_w, reward_h)
+	# 击杀奖励胶囊
+	var rew_bg := Panel.new()
+	rew_bg.position = Vector2(pad, y)
+	rew_bg.size = Vector2(inner_w, reward_h)
+	rew_bg.add_theme_stylebox_override("panel",
+		UiKit.well_style(Color(0.12, 0.11, 0.05, 0.45),
+			Color(MtPalette.GOLD.r, MtPalette.GOLD.g, MtPalette.GOLD.b, 0.30), 8))
+	rew_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_root.add_child(rew_bg)
+
+	_reward_label = UiKit.make_label("", fs_reward + 1, MtPalette.GOLD)
+	_reward_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_reward_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_reward_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_detail_root.add_child(_reward_label)
+	rew_bg.add_child(_reward_label)
 	y += reward_h + gap_small
 
-	# 结论（能不能打赢）—— 两行 autowrap，故高度按 3.2 倍行高给足
-	_verdict_label = UiKit.make_label("", fs_verdict, MtPalette.SAFE)
-	_verdict_label.position = Vector2(pad, y)
-	_verdict_label.size = Vector2(inner_w, verdict_h)
+	# 结论状态徽章（能不能打赢）
+	_verdict_bg = Panel.new()
+	_verdict_bg.position = Vector2(pad, y)
+	_verdict_bg.size = Vector2(inner_w, verdict_h)
+	_verdict_bg.add_theme_stylebox_override("panel",
+		UiKit.pill_style(Color(0.06, 0.22, 0.16, 0.65),
+			Color(MtPalette.SAFE.r, MtPalette.SAFE.g, MtPalette.SAFE.b, 0.55), 10, 1))
+	_verdict_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_root.add_child(_verdict_bg)
+
+	_verdict_label = UiKit.make_label("", fs_verdict + 1, MtPalette.SAFE)
+	_verdict_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_verdict_label.offset_left = 8.0
+	_verdict_label.offset_right = -8.0
 	_verdict_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_verdict_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_verdict_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_verdict_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail_root.add_child(_verdict_label)
+	_verdict_bg.add_child(_verdict_label)
 
 
-func _add_row(parent: Control, tag_text: String, y: float, color: Color) -> Label:
-	var tag_w: float = minf(_u * 0.123, size.x * 0.30)
+func _add_stat_card(parent: Control, tag_text: String, x: float, y: float,
+		card_w: float, card_h: float, color: Color) -> Label:
+	var card := Panel.new()
+	card.position = Vector2(x, y)
+	card.size = Vector2(card_w, card_h)
+	card.add_theme_stylebox_override("panel",
+		UiKit.well_style(MtPalette.PANEL_ROW,
+			Color(color.r, color.g, color.b, 0.28), 8))
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(card)
+
+	var top_bar := ColorRect.new()
+	top_bar.color = Color(color.r, color.g, color.b, 0.80)
+	top_bar.position = Vector2(card_w * 0.22, 2.0)
+	top_bar.size = Vector2(card_w * 0.56, 2.5)
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(top_bar)
+
+	var tag_h := card_h * 0.38
 	var t := UiKit.make_label(tag_text, _fs_tag, MtPalette.DIM)
-	t.position = Vector2(_pad, y)
-	t.size = Vector2(tag_w, _row_h)
+	t.position = Vector2(2.0, 5.0)
+	t.size = Vector2(card_w - 4.0, tag_h)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	parent.add_child(t)
+	card.add_child(t)
 
-	var v := UiKit.make_label("-", _fs_value, color)
-	v.position = Vector2(_pad + tag_w, y)
-	v.size = Vector2(maxf(1.0, size.x - _pad * 2.0 - tag_w), _row_h)
-	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var v := UiKit.make_label("-", _fs_value + 1, color)
+	v.position = Vector2(2.0, tag_h + 2.0)
+	v.size = Vector2(card_w - 4.0, card_h - tag_h - 6.0)
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	parent.add_child(v)
+	card.add_child(v)
 	return v
 
 
@@ -331,6 +426,8 @@ func show_monster_view(mon: Dictionary, cell: Vector2i) -> void:
 	if _title != null:
 		_title.text = "查看怪物"
 		_title.add_theme_color_override("font_color", MtPalette.ACCENT)
+	if _title_bar != null:
+		_title_bar.color = MtPalette.ACCENT
 	_render(mon)
 
 
@@ -345,7 +442,9 @@ func clear_view() -> void:
 	_view_id = -1
 	if _title != null:
 		_title.text = "怪物信息"
-		_title.add_theme_color_override("font_color", MtPalette.DIM)
+		_title.add_theme_color_override("font_color", Color(MtPalette.TEXT.r, MtPalette.TEXT.g, MtPalette.TEXT.b, 0.88))
+	if _title_bar != null:
+		_title_bar.color = MtPalette.BORDER
 
 
 func is_viewing() -> bool:
@@ -378,6 +477,8 @@ func _render(mon: Dictionary) -> void:
 
 	_detail_root.visible = true
 	_empty_label.visible = false
+	if _empty_decor != null:
+		_empty_decor.visible = false
 
 	var mon_name := String(mon.get("name", "不明生物"))
 	var hp := int(mon.get("hp", 0))
@@ -389,15 +490,27 @@ func _render(mon: Dictionary) -> void:
 	var dmg := int(mon.get("damage_taken", 0))
 	var safe := bool(mon.get("safe", false))
 
+	var tone: Color = MtPalette.SAFE if (can_beat and safe) \
+		else (MtPalette.ATK_COLOR if can_beat else MtPalette.DANGER)
 	_name_label.text = mon_name
 	_name_label.add_theme_color_override("font_color",
 		MtPalette.SAFE if can_beat else MtPalette.DANGER)
+	if _box != null:
+		var box_sb := UiKit.well_style(MtPalette.PANEL_WELL,
+			Color(tone.r, tone.g, tone.b, 0.48), 12)
+		box_sb.shadow_color = Color(0.0, 0.02, 0.04, 0.45)
+		box_sb.shadow_size = 8
+		_box.add_theme_stylebox_override("panel", box_sb)
 	_hp_label.text = str(hp)
 	_atk_label.text = str(atk)
 	_def_label.text = str(dfn)
-	_reward_label.text = "%d 金币   %d 经验" % [gold, exp]
+	_reward_label.text = "战利品  %d 金币 · %d 经验" % [gold, exp]
 
-	if can_beat:
+	var custom_verdict := String(mon.get("verdict_text", ""))
+	if not custom_verdict.is_empty():
+		_verdict_label.text = custom_verdict
+		_verdict_label.add_theme_color_override("font_color", MtPalette.ACCENT if safe else MtPalette.ATK_COLOR)
+	elif can_beat:
 		if safe:
 			_verdict_label.text = "可以无伤击杀"
 			_verdict_label.add_theme_color_override("font_color", MtPalette.SAFE)
@@ -413,6 +526,11 @@ func _render(mon: Dictionary) -> void:
 			_verdict_label.text = "打不过\n攻击不足以破防"
 		_verdict_label.add_theme_color_override("font_color", MtPalette.DANGER)
 
+	if _verdict_bg != null:
+		_verdict_bg.add_theme_stylebox_override("panel",
+			UiKit.pill_style(Color(tone.r, tone.g, tone.b, 0.14),
+				Color(tone.r, tone.g, tone.b, 0.52), 10, 1))
+
 	# 立绘：契约 §9 的 sprite 名。棋盘用的 96px 贴图放大到面板会糊，
 	# 所以取同名的高清版 <sprite>_big.png（SpriteLib 找不到会自己退回 <sprite>.png）。
 	var sprite := String(mon.get("sprite", ""))
@@ -427,4 +545,6 @@ func _render(mon: Dictionary) -> void:
 func _clear() -> void:
 	_detail_root.visible = false
 	_empty_label.visible = true
+	if _empty_decor != null:
+		_empty_decor.visible = true
 	_portrait.texture = null

@@ -78,12 +78,14 @@ mouse_filter = 2
 script = ExtResource("19_book")
 
 [node name="FxLayer" type="Control" parent="."]
+z_index = 35
 offset_right = 2400.0
 offset_bottom = 1350.0
 mouse_filter = 2
 script = ExtResource("6_fx")
 
 [node name="Overlays" type="Control" parent="."]
+z_index = 40
 offset_right = 2400.0
 offset_bottom = 1350.0
 mouse_filter = 2

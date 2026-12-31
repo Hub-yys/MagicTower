@@ -296,38 +296,152 @@ inline int grade_cooldown(int base_cd, int g) {
 // 可升阶的物件（武器 + 防具）。药水/宝石/材料都不是装备。
 // 函数体放在下面 enum BookItemId 之后（那里才看得到 BOOK_SWORD 等枚举值）。
 
-// ---- 物件编号（BOOK_SPEC §2，数值冻结）------------------------------------
-enum BookItemId {
-	BOOK_NONE = 0,
-	BOOK_SWORD = 1,       // 深海大剑      1×3  攻+50  冷却 3
-	BOOK_SHIELD = 2,      // 珊瑚重盾      2×2  防+40(随品级) 常驻
-	BOOK_DAGGER = 3,      // 淬毒短匕      1×2  攻+15  冷却 2
-	BOOK_SPEAR = 4,       // 骨刺长矛      1×3  攻+35  冷却 4（破防）
-	BOOK_GEM_ATK = 5,     // 攻击宝珠      1×1  攻+8%(≥10) 常驻
-	BOOK_GEM_DEF = 6,     // 防御宝珠      1×1  防+2%(≥5)  常驻
-	BOOK_POTION_RED = 7,  // 红药水        1×1  —      冷却 5  回 10% 上限(≥300)
-	BOOK_POTION_BLUE = 8, // 蓝药水        1×1  —      冷却 6  上限 +6%(≥100)
-	BOOK_ELIXIR = 9,      // 深海灵药      1×2  —      冷却 12 回满
-	BOOK_BOMB = 10,       // 深海炸弹      2×2  —      冷却 8  削 25% 满血(≥400)
-	BOOK_TIDE_HEART = 11, // 潮汐之心      2×2  —      被动：致死复活
-	BOOK_SCROLL_TP = 12,  // 回城卷轴      1×1  —      非战斗工具
-	BOOK_MAX = 13
+// ---- 2.0 武器流派大类 + 武器 Cost 构筑体系 ---------------------------------
+// 铁律：
+//   · 书页上只要放了任意一把武器，当前流派即锁定为该大类；
+//   · 同大类下的多种武器可以同时摆放（如大剑 + 霜月细剑 + 深渊巨剑）；
+//   · 不同大类的武器禁止混放；取下所有武器后即可自由转职；
+//   · 每把武器有独立 Cost，总 Cost 不得超过「初始 6 + 等级成长 + 扩容珠」。
+constexpr int INIT_WEAPON_COST_CAP = 6;
+
+enum WeaponClass {
+	WCLASS_NONE = 0,   // 非武器（防具/宝珠/药水/炸弹/圣物/卷轴）
+	WCLASS_SWORD = 1,  // 剑系
+	WCLASS_STAFF = 2,  // 法杖系
+	WCLASS_ROD = 3,    // 盘龙棍系
+	WCLASS_DAGGER = 4, // 飞刀系
+	WCLASS_CANNON = 5, // 火炮系
+	WCLASS_GUN = 6,    // 枪系（火枪/长枪三叉戟）
+	WCLASS_MAX = 7
 };
 
-// 可升阶的物件（武器）。
-inline bool book_is_weapon(int book_id) {
-	return book_id == BOOK_SWORD || book_id == BOOK_DAGGER || book_id == BOOK_SPEAR;
+inline bool weapon_class_valid(int cls) {
+	return cls > WCLASS_NONE && cls < WCLASS_MAX;
 }
 
-// 可升阶的物件（武器 + 防具）。
-// ★ 第六十二轮：珊瑚重盾纳入升阶 —— 它是「装备」这个大类里的防具，
-//   和武器一样吃升阶材料，防御随品级成长（见 grade_atk_bonus 的注释：
-//   那张表叫 atk_pct 但语义是「装备主属性倍率」）。
-// ⚠ 刻意**不**把 SHIELD 塞进 book_is_weapon：那个函数还被
-//   bag_add() 的品级归一化、bag_dict()/book_dict() 的 is_weapon 字段、
-//   以及 UI 的「武器」分类用着。武器的语义没有变，变的是「能升阶」。
+inline const char *weapon_class_name(int cls) {
+	static const char *names[WCLASS_MAX] = {
+		"未锁定", "剑系", "法杖系", "盘龙棍系", "飞刀系", "火炮系", "枪系"
+	};
+	if (cls < 0 || cls >= WCLASS_MAX) {
+		return names[WCLASS_NONE];
+	}
+	return names[cls];
+}
+
+inline const char *weapon_class_color(int cls) {
+	static const char *colors[WCLASS_MAX] = {
+		"#8fb3bd", // 未锁定
+		"#60e0ff", // 剑系（海光青）
+		"#c084fc", // 法杖系（秘法紫）
+		"#fbbf24", // 盘龙棍系（龙纹金）
+		"#4ade80", // 飞刀系（淬毒翠）
+		"#fb923c", // 火炮系（炽焰橙）
+		"#93c5fd", // 枪系（钢蓝）
+	};
+	if (cls < 0 || cls >= WCLASS_MAX) {
+		return colors[WCLASS_NONE];
+	}
+	return colors[cls];
+}
+
+// ---- 物件编号（BOOK_SPEC §2，1..12 数值冻结，13..27 为 2.0 扩充武器）-------
+enum BookItemId {
+	BOOK_NONE = 0,
+	BOOK_SWORD = 1,            // 深海大剑      1×3  剑系   Cost 2
+	BOOK_SHIELD = 2,           // 珊瑚重盾      2×2  非武器 Cost 0
+	BOOK_DAGGER = 3,           // 淬毒短匕      1×2  飞刀系 Cost 1
+	BOOK_SPEAR = 4,            // 骨刺三叉戟    1×3  枪系   Cost 3
+	BOOK_GEM_ATK = 5,          // 攻击宝珠      1×1  非武器 Cost 0
+	BOOK_GEM_DEF = 6,          // 防御宝珠      1×1  非武器 Cost 0
+	BOOK_POTION_RED = 7,       // 红药水        1×1  非武器 Cost 0
+	BOOK_POTION_BLUE = 8,      // 蓝药水        1×1  非武器 Cost 0
+	BOOK_ELIXIR = 9,           // 深海灵药      1×2  非武器 Cost 0
+	BOOK_BOMB = 10,            // 深海炸弹      2×2  非武器 Cost 0
+	BOOK_TIDE_HEART = 11,      // 潮汐之心      2×2  非武器 Cost 0
+	BOOK_SCROLL_TP = 12,       // 回城卷轴      1×1  非武器 Cost 0
+	// ---- 2.0 Phase 2 扩充武器（6 大类 × 3 把 = 18 把全量武器）----
+	BOOK_SWORD_FROST = 13,     // 霜月细剑      1×2  剑系     Cost 2
+	BOOK_SWORD_ABYSS = 14,     // 深渊巨剑      2×3  剑系     Cost 4
+	BOOK_STAFF_ARCANE = 15,    // 海光法杖      1×3  法杖系   Cost 2
+	BOOK_STAFF_STORM = 16,     // 雷鳗魔杖      1×2  法杖系   Cost 3
+	BOOK_STAFF_VORTEX = 17,    // 漩涡权杖      2×2  法杖系   Cost 4
+	BOOK_ROD_CORAL = 18,       // 珊瑚长棍      1×3  盘龙棍系 Cost 2
+	BOOK_ROD_DRAGON = 19,      // 盘龙定海棍    1×4  盘龙棍系 Cost 4
+	BOOK_ROD_WHALE = 20,       // 双节鲸骨棍    1×2  盘龙棍系 Cost 2
+	BOOK_DAGGER_BOOMERANG = 21,// 锯齿回旋镖    2×2  飞刀系   Cost 3
+	BOOK_DAGGER_KUNAI = 22,    // 影鳞苦无      1×1  飞刀系   Cost 2
+	BOOK_CANNON_HAND = 23,     // 舰载手炮      2×2  火炮系   Cost 3
+	BOOK_CANNON_MORTAR = 24,   // 迫击海雷筒    2×3  火炮系   Cost 4
+	BOOK_CANNON_FLAK = 25,     // 霰弹火铳      2×1  火炮系   Cost 2
+	BOOK_GUN_FLINT = 26,       // 深海燧发枪    2×1  枪系     Cost 2
+	BOOK_GUN_BUBBLE = 27,      // 连发气泡机枪  2×2  枪系     Cost 3
+	BOOK_MAX = 28
+};
+
+// 可升阶的物件（武器：涵盖全部 6 大类 18 把武器）。
+inline bool book_is_weapon(int book_id) {
+	return book_id == BOOK_SWORD || book_id == BOOK_DAGGER || book_id == BOOK_SPEAR
+		|| (book_id >= BOOK_SWORD_FROST && book_id < BOOK_MAX);
+}
+
+// 可升阶的物件（武器 + 防具 + 特殊圣物：深海炸弹 / 潮汐之心）。
+// ⚠ 刻意**不**把 SHIELD/BOMB/TIDE_HEART 塞进 book_is_weapon：那个函数还被
+//   UI 的「武器」分类用着。武器的语义没有变，变的是「能升阶与融合」。
 inline bool book_upgradable(int book_id) {
-	return book_is_weapon(book_id) || book_id == BOOK_SHIELD;
+	return book_is_weapon(book_id) || book_id == BOOK_SHIELD
+		|| book_id == BOOK_BOMB || book_id == BOOK_TIDE_HEART;
+}
+
+// 跨道具淬炼催化物（多途径升阶用）：
+//   武器 / 深海炸弹 ← 攻击宝石
+//   珊瑚重盾        ← 防御宝石
+//   潮汐之心        ← 深海灵药
+inline int upgrade_catalyst_for_book(int book_id) {
+	if (book_is_weapon(book_id) || book_id == BOOK_BOMB) {
+		return ITEM_GEM_ATK;
+	}
+	if (book_id == BOOK_SHIELD) {
+		return ITEM_GEM_DEF;
+	}
+	if (book_id == BOOK_TIDE_HEART) {
+		return ITEM_ELIXIR;
+	}
+	return ITEM_NONE;
+}
+
+// 深海炸弹按品级缩放的爆破伤害（白品 100% 保持原值，红品 400% 下限 + 更高满血比例）。
+inline int bomb_damage_graded(int monster_max_hp, int grade) {
+	const int g = (grade > GRADE_NONE && grade < GRADE_MAX) ? grade : static_cast<int>(GRADE_WHITE);
+	static const int pct_tbl[GRADE_MAX] = { 25, 25, 30, 36, 44, 52, 62 };
+	const int by_pct = (monster_max_hp * pct_tbl[g]) / 100;
+	const int floor_dmg = grade_atk_bonus(ITEM_BOMB_DAMAGE, g);
+	return (by_pct > floor_dmg) ? by_pct : floor_dmg;
+}
+
+// 潮汐之心复活时按品级提供的额外最大生命增幅百分比（白品 0% 兼容旧规则）。
+inline int revive_maxhp_surge_pct(int grade) {
+	static const int surge[GRADE_MAX] = { 0, 0, 8, 16, 25, 36, 50 };
+	if (grade < 0 || grade >= GRADE_MAX) {
+		return 0;
+	}
+	return surge[grade];
+}
+
+// 升阶材料向上提纯（2 × 低级材料 → 1 × 高一级材料，红级封顶）。
+inline int next_upgrade_material(int item_id) {
+	switch (item_id) {
+		case ITEM_UP_GREEN:
+			return ITEM_UP_BLUE;
+		case ITEM_UP_BLUE:
+			return ITEM_UP_PURPLE;
+		case ITEM_UP_PURPLE:
+			return ITEM_UP_GOLD;
+		case ITEM_UP_GOLD:
+			return ITEM_UP_RED;
+		default:
+			return ITEM_NONE;
+	}
 }
 
 // 可重复合成的物件（第六十二轮）：只有红/蓝药水，两件同款同品级 → 一件高一级。
@@ -416,10 +530,12 @@ struct BookItemDef {
 	const char *desc;   // 一句话说明（面板详情用）
 	int w;              // 占格宽（1..BOOK_W）
 	int h;              // 占格高（1..BOOK_H）
-	int atk_bonus;      // 常驻攻击加成
+	int atk_bonus;      // 常驻攻击加成 / 武器单发伤害加成
 	int def_bonus;      // 常驻防御加成
-	int cooldown;       // >0 = 每 N 回合自动开火一次；0 = 不开火（常驻/被动/工具）
+	int cooldown;       // >0 = 开火冷却档位；0 = 常驻/被动/工具
 	int durability;     // 初始可开火次数（0 = 无限）
+	int weapon_class;   // WeaponClass；非武器为 WCLASS_NONE
+	int cost;           // 武器 Cost（非武器为 0）
 };
 
 inline bool book_id_valid(int id) {
@@ -427,44 +543,36 @@ inline bool book_id_valid(int id) {
 }
 
 inline const std::array<BookItemDef, BOOK_MAX> &book_table() {
-	// 下标即 BookItemId。BOOK_NONE 也占一位，方便越界时返回一个安全定义。
-	//
-	// 数值设计（与 check_difficulty 的逐场威胁度联动）：
-	//   · 常驻件（宝石/大盾）直接改 m_atk / m_def，等价于原来的成长道具；
-	//   · 冷却件（剑/匕/矛）的期望 DPS = 加成 / 冷却，用来做「打得快但单下轻」；
-	//   · 药水冷却刻意长（5/6/12），让它成为「翻盘一次的底牌」而不是持续回复。
-	//
-	// ★ 常驻件的加成**直接引用 game_data.h 的道具常量**，不写字面量。
-	//   同一颗防御宝石，从背包里「用掉」是 +GEM_BLUE_DEF，摆上书页当常驻件
-	//   也是 +GEM_BLUE_DEF —— 两条路收益必须一模一样，否则玩家会发现
-	//   「摆上书页比直接吃更划算」，而这会让难度标定（`check_difficulty`
-	//   只走背包路径）与真实玩法脱节：标定说 F10 掉 12%，玩家实际掉 0%。
-	//   上一版这里写死 8/10/40，与 game_data.h 的 8/10/40 恰好同值所以看不出来；
-	//   `GEM_BLUE_DEF` 调成 5 之后它们立刻分叉 —— 所以改成引用而不是抄一遍。
-	//
-	//   ★ 第六十一轮（用户 m04097 需求 1）：宝石改按比例后，表里的
-	//   `GEM_RED_ATK` / `GEM_BLUE_DEF` 只剩「下限」这一个作用 ——
-	//   真正生效的数字由 MagicGame::book_piece_atk_of() 调
-	//   mt::gem_atk_gain() 现算（与 apply_item_effect() 同一个函数）。
-	//   表里的值仍然有用：它是界面上「保底能加多少」的兜底，也是
-	//   `grade_atk_bonus()` 的基数。别把它删掉，删了书页就会报 0。
 	static const std::array<BookItemDef, BOOK_MAX> table = { {
-			{ "空", "none", "", 1, 1, 0, 0, 0, 0 },
-			// ★ 第六十一轮：武器的 desc **不再写死数值**。品级会改 atk_bonus 与
-			//   cooldown（grade_atk_bonus / grade_cooldown），写死的字符串立刻就假了。
-			//   这里只描述「机制」，具体数字由 book_dict() 按当前品级算出后交给 UI。
-			{ "深海大剑", "sword", "占 1×3。开火件：每隔几回合挥出一击，额外伤害随品级成长", 1, 3, SWORD_ATK, 0, 3, 0 },
-			{ "珊瑚重盾", "shield", "占 2×2。常驻防御加成（同大盾），随品级成长", 2, 2, 0, SHIELD_DEF, 0, 0 },
-			{ "淬毒短匕", "dagger", "占 1×2。开火件：出手快、单下轻，额外伤害随品级成长", 1, 2, 15, 0, 2, 0 },
-			{ "骨刺长矛", "spear", "占 1×3。开火件：出手慢、单下重，额外伤害随品级成长", 1, 3, 35, 0, 4, 0 },
-			{ "攻击宝珠", "gem_red", "占 1×1。常驻攻击加成（同攻击宝石）", 1, 1, GEM_RED_ATK, 0, 0, 0 },
-			{ "防御宝珠", "gem_blue", "占 1×1。常驻防御加成（同防御宝石）", 1, 1, 0, GEM_BLUE_DEF, 0, 0 },
-			{ "红药水", "potion_red", "占 1×1。每 5 回合自动喝一口，回 10% 生命上限（至少 300）", 1, 1, 0, 0, 5, 0 },
-			{ "蓝药水", "potion_blue", "占 1×1。每 6 回合自动喝一口，生命上限 +6%（至少 100）", 1, 1, 0, 0, 6, 0 },
-			{ "深海灵药", "elixir", "占 1×2。每 12 回合自动喝一次，HP 回满。耐久 2", 1, 2, 0, 0, 12, 2 },
-			{ "深海炸弹", "bomb", "占 2×2。每 8 回合自动引爆，削怪物 25% 满血（至少 400）。耐久 3", 2, 2, 0, 0, 8, 3 },
-			{ "潮汐之心", "revive", "占 2×2。被动：致死时自动消耗，HP 回满", 2, 2, 0, 0, 0, 1 },
-			{ "回城卷轴", "scroll_tp", "占 1×1。非战斗工具，点一下传送回本层落点", 1, 1, 0, 0, 0, 1 },
+			{ "空", "none", "", 1, 1, 0, 0, 0, 0, WCLASS_NONE, 0 },
+			{ "深海大剑", "sword", "剑系 · Cost 2 · 占 1×3。宽幅穿透剑气波，攻防均衡、随品级成长", 1, 3, SWORD_ATK, 0, 3, 0, WCLASS_SWORD, 2 },
+			{ "珊瑚重盾", "shield", "通用防具 · 占 2×2。常驻防御加成，随品级成长", 2, 2, 0, SHIELD_DEF, 0, 0, WCLASS_NONE, 0 },
+			{ "淬毒短匕", "dagger", "飞刀系 · Cost 1 · 占 1×2。低费高频投掷飞刀，随品级成长", 1, 2, 15, 0, 2, 0, WCLASS_DAGGER, 1 },
+			{ "骨刺三叉戟", "spear", "枪系 · Cost 3 · 占 1×3。超长高速穿刺长枪，天生无视防御", 1, 3, 35, 0, 4, 0, WCLASS_GUN, 3 },
+			{ "攻击宝珠", "gem_red", "通用配件 · 占 1×1。常驻攻击加成（同攻击宝石）", 1, 1, GEM_RED_ATK, 0, 0, 0, WCLASS_NONE, 0 },
+			{ "防御宝珠", "gem_blue", "通用配件 · 占 1×1。常驻防御加成（同防御宝石）", 1, 1, 0, GEM_BLUE_DEF, 0, 0, WCLASS_NONE, 0 },
+			{ "红药水", "potion_red", "通用配件 · 占 1×1。战斗中自动按冷却回血（10% 上限，至少 300）", 1, 1, 0, 0, 5, 0, WCLASS_NONE, 0 },
+			{ "蓝药水", "potion_blue", "通用配件 · 占 1×1。战斗中自动按冷却提升生命上限 +6%", 1, 1, 0, 0, 6, 0, WCLASS_NONE, 0 },
+			{ "深海灵药", "elixir", "通用配件 · 占 1×2。低血量时自动触发回满生命，耐久 2", 1, 2, 0, 0, 12, 2, WCLASS_NONE, 0 },
+			{ "深海炸弹", "bomb", "通用圣物 · 占 2×2。周期抛投深海炸弹引发范围爆破，耐久 3", 2, 2, 0, 0, 8, 3, WCLASS_NONE, 0 },
+			{ "潮汐之心", "revive", "通用圣物 · 占 2×2。被动：致死时自动消耗，HP 回满", 2, 2, 0, 0, 0, 1, WCLASS_NONE, 0 },
+			{ "回城卷轴", "scroll_tp", "通用工具 · 占 1×1。非战斗工具，传送回本层入口", 1, 1, 0, 0, 0, 1, WCLASS_NONE, 0 },
+			// ---- 2.0 Phase 2 扩充 15 把差异化武器 ----
+			{ "霜月细剑", "sword_frost", "剑系 · Cost 2 · 占 1×2。极速寒气剑光突刺，命中减速敌人", 1, 2, 28, 0, 2, 0, WCLASS_SWORD, 2 },
+			{ "深渊巨剑", "sword_abyss", "剑系 · Cost 4 · 占 2×3。超宽巨浪重劈，高伤破甲强击退", 2, 3, 82, 0, 5, 0, WCLASS_SWORD, 4 },
+			{ "海光法杖", "staff_arcane", "法杖系 · Cost 2 · 占 1×3。自动追踪海光奥术法球，稳定风筝", 1, 3, 34, 0, 3, 0, WCLASS_STAFF, 2 },
+			{ "雷鳗魔杖", "staff_storm", "法杖系 · Cost 3 · 占 1×2。落雷电球，命中弹射 3 名附近敌人", 1, 2, 42, 0, 3, 0, WCLASS_STAFF, 3 },
+			{ "漩涡权杖", "staff_vortex", "法杖系 · Cost 4 · 占 2×2。召唤持续聚怪深海水涡法阵，范围绞杀", 2, 2, 58, 0, 5, 0, WCLASS_STAFF, 4 },
+			{ "珊瑚长棍", "rod_coral", "盘龙棍系 · Cost 2 · 占 1×3。360° 护身横扫气环，强力震退近身怪", 1, 3, 32, 0, 3, 0, WCLASS_ROD, 2 },
+			{ "盘龙定海棍", "rod_dragon", "盘龙棍系 · Cost 4 · 占 1×4。大范围盘龙旋舞光轮，可格挡并击碎敌方弹幕", 1, 4, 66, 0, 4, 0, WCLASS_ROD, 4 },
+			{ "双节鲸骨棍", "rod_whale", "盘龙棍系 · Cost 2 · 占 1×2。超高频近中程双连震击，越打越快", 1, 2, 24, 0, 2, 0, WCLASS_ROD, 2 },
+			{ "锯齿回旋镖", "dagger_boomerang", "飞刀系 · Cost 3 · 占 2×2。直线穿透后折返归位，双向二段切割", 2, 2, 38, 0, 3, 0, WCLASS_DAGGER, 3 },
+			{ "影鳞苦无", "dagger_kunai", "飞刀系 · Cost 2 · 占 1×1。仅占 1 格边角，一次扇形齐射 3 枚苦无", 1, 1, 20, 0, 2, 0, WCLASS_DAGGER, 2 },
+			{ "舰载手炮", "cannon_hand", "火炮系 · Cost 3 · 占 2×2。高速爆裂炮弹，命中炸开圆形 AOE", 2, 2, 54, 0, 4, 0, WCLASS_CANNON, 3 },
+			{ "迫击海雷筒", "cannon_mortar", "火炮系 · Cost 4 · 占 2×3。越障抛物线重炮，落地超大范围冲击波", 2, 3, 78, 0, 5, 0, WCLASS_CANNON, 4 },
+			{ "霰弹火铳", "cannon_flak", "火炮系 · Cost 2 · 占 2×1。近中距 5 发锥形霰弹齐轰，超高击退", 2, 1, 26, 0, 3, 0, WCLASS_CANNON, 2 },
+			{ "深海燧发枪", "gun_flint", "枪系 · Cost 2 · 占 2×1。极速精准狙击直弹，超远射程必穿甲", 2, 1, 46, 0, 3, 0, WCLASS_GUN, 2 },
+			{ "连发气泡机枪", "gun_bubble", "枪系 · Cost 3 · 占 2×2。超高频倾泻高压水泡连射弹雨", 2, 2, 18, 0, 1, 0, WCLASS_GUN, 3 },
 	} };
 	return table;
 }
@@ -491,7 +599,23 @@ struct BookPlacement {
 	int cooldown_left = 0;   // 剩余冷却回合（0 = 本回合可开火）
 	int durability_left = 0; // 剩余开火次数（0 = 无限）
 	int grade = 0;           // BookGrade；0 = 非武器 / 未升阶（默认白）
+	int rot = 0;             // 顺时针旋转次数 0..3（奇数次旋转交换宽高）
 };
+
+inline int book_norm_rot(int rot) {
+	return ((rot % 4) + 4) % 4;
+}
+
+inline void book_item_size(int book_id, int rot, int &out_w, int &out_h) {
+	const BookItemDef &d = book_def(book_id);
+	if ((book_norm_rot(rot) & 1) != 0) {
+		out_w = d.h;
+		out_h = d.w;
+	} else {
+		out_w = d.w;
+		out_h = d.h;
+	}
+}
 
 // ---- 已铺在 6×5 区域上的一张书页 -------------------------------------------
 // x/y 是这张页旋转后的包围盒左上角（格坐标）；rot 是顺时针旋转次数 0..3。
@@ -618,10 +742,37 @@ inline int book_to_item_id(int book_id) {
 			return ITEM_REVIVE;
 		case BOOK_SCROLL_TP:
 			return ITEM_SCROLL_TP;
+		case BOOK_SWORD_FROST:
+			return ITEM_SWORD_FROST;
+		case BOOK_SWORD_ABYSS:
+			return ITEM_SWORD_ABYSS;
+		case BOOK_STAFF_ARCANE:
+			return ITEM_STAFF_ARCANE;
+		case BOOK_STAFF_STORM:
+			return ITEM_STAFF_STORM;
+		case BOOK_STAFF_VORTEX:
+			return ITEM_STAFF_VORTEX;
+		case BOOK_ROD_CORAL:
+			return ITEM_ROD_CORAL;
+		case BOOK_ROD_DRAGON:
+			return ITEM_ROD_DRAGON;
+		case BOOK_ROD_WHALE:
+			return ITEM_ROD_WHALE;
+		case BOOK_DAGGER_BOOMERANG:
+			return ITEM_DAGGER_BOOMERANG;
+		case BOOK_DAGGER_KUNAI:
+			return ITEM_DAGGER_KUNAI;
+		case BOOK_CANNON_HAND:
+			return ITEM_CANNON_HAND;
+		case BOOK_CANNON_MORTAR:
+			return ITEM_CANNON_MORTAR;
+		case BOOK_CANNON_FLAK:
+			return ITEM_CANNON_FLAK;
+		case BOOK_GUN_FLINT:
+			return ITEM_GUN_FLINT;
+		case BOOK_GUN_BUBBLE:
+			return ITEM_GUN_BUBBLE;
 		default:
-			// BOOK_DAGGER / BOOK_SPEAR 在旧 ItemId 里没有对应物（它们是
-			// 「背包乱斗」新增的占格武器），统一映射到 ITEM_NONE，
-			// 表现层据此知道「这件东西只在书页里才有意义」。
 			return ITEM_NONE;
 	}
 }
@@ -652,10 +803,37 @@ inline int item_to_book_id(int item_id) {
 			return BOOK_TIDE_HEART;
 		case ITEM_SCROLL_TP:
 			return BOOK_SCROLL_TP;
+		case ITEM_SWORD_FROST:
+			return BOOK_SWORD_FROST;
+		case ITEM_SWORD_ABYSS:
+			return BOOK_SWORD_ABYSS;
+		case ITEM_STAFF_ARCANE:
+			return BOOK_STAFF_ARCANE;
+		case ITEM_STAFF_STORM:
+			return BOOK_STAFF_STORM;
+		case ITEM_STAFF_VORTEX:
+			return BOOK_STAFF_VORTEX;
+		case ITEM_ROD_CORAL:
+			return BOOK_ROD_CORAL;
+		case ITEM_ROD_DRAGON:
+			return BOOK_ROD_DRAGON;
+		case ITEM_ROD_WHALE:
+			return BOOK_ROD_WHALE;
+		case ITEM_DAGGER_BOOMERANG:
+			return BOOK_DAGGER_BOOMERANG;
+		case ITEM_DAGGER_KUNAI:
+			return BOOK_DAGGER_KUNAI;
+		case ITEM_CANNON_HAND:
+			return BOOK_CANNON_HAND;
+		case ITEM_CANNON_MORTAR:
+			return BOOK_CANNON_MORTAR;
+		case ITEM_CANNON_FLAK:
+			return BOOK_CANNON_FLAK;
+		case ITEM_GUN_FLINT:
+			return BOOK_GUN_FLINT;
+		case ITEM_GUN_BUBBLE:
+			return BOOK_GUN_BUBBLE;
 		default:
-			// ★ 第六十一轮：升阶材料（ITEM_UP_*）刻意落在这里 ——
-			// 它们**不能摆上书页**，只能拿去升级武器。返 BOOK_NONE 之后
-			// book_dict() 的 stash 里 can_place 恒 false，UI 自然也不给拖。
 			return BOOK_NONE;
 	}
 }

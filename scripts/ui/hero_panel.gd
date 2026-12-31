@@ -107,7 +107,8 @@ func _build() -> void:
 	var pad: float = w * PAD_R
 	var inner_w: float = w - pad * 2.0
 
-	var panel := UiKit.make_panel(Vector2(w, h), MtPalette.PANEL, MtPalette.BORDER, 12)
+	var panel := UiKit.make_glass_panel(Vector2(w, h), MtPalette.PANEL_GLASS,
+		MtPalette.BORDER_SOFT, 12, h * Y_SEP, MtPalette.ACCENT, 12, true)
 	panel.size = Vector2(w, h)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(panel)
@@ -120,15 +121,23 @@ func _build() -> void:
 	var fs_value: int = maxi(9, int(round(h * FS_VALUE)))
 	var fs_exp: int = maxi(8, int(round(h * FS_EXP)))
 
-	# ---------- 标题 + 分隔线（顶部约 9%）
-	var title := UiKit.make_label("人物信息", fs_title, MtPalette.DIM)
-	title.position = Vector2(pad, h * Y_TITLE)
-	title.size = Vector2(inner_w, h * 0.05)
+	# ---------- 标题 + 竖条海光饰标 + 渐变分隔线（顶部约 9%）
+	var accent_bar := ColorRect.new()
+	accent_bar.color = MtPalette.ACCENT
+	accent_bar.position = Vector2(pad, h * Y_TITLE + h * 0.009)
+	accent_bar.size = Vector2(maxf(3.0, w * 0.007), h * 0.032)
+	accent_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(accent_bar)
+
+	var title := UiKit.make_label("人物信息", fs_title, Color(MtPalette.TEXT.r, MtPalette.TEXT.g, MtPalette.TEXT.b, 0.88))
+	title.position = Vector2(pad + accent_bar.size.x + 8.0, h * Y_TITLE)
+	title.size = Vector2(inner_w - 14.0, h * 0.05)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	panel.add_child(title)
 
-	var sep := UiKit.make_separator(inner_w)
+	var sep := UiKit.make_soft_divider(inner_w,
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.42), false)
 	sep.position = Vector2(pad, h * Y_SEP)
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(sep)
 
 	# ---------- body 区域
@@ -136,22 +145,31 @@ func _build() -> void:
 	var body_bottom: float = h - maxf(8.0, h * BODY_BOTTOM_PAD_R)
 	var body_h: float = maxf(16.0, body_bottom - body_top)
 
-	# ---------- 左：方形立绘框（竖向居中）
+	# ---------- 左：方形立绘框（深海凹槽 + 柔和内框 + 竖向居中）
 	var side: float = minf(inner_w * PORTRAIT_W_R, body_h * PORTRAIT_H_R)
 	var pbox_y: float = body_top + (body_h - side) * 0.5
 	var box := Panel.new()
 	box.position = Vector2(pad, pbox_y)
 	box.size = Vector2(side, side)
-	box.add_theme_stylebox_override("panel",
-		UiKit.panel_style(Color(0.03, 0.09, 0.12, 0.75), MtPalette.BORDER, 1, 8))
+	var box_sb := UiKit.well_style(MtPalette.PANEL_WELL,
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.36), 10)
+	box_sb.shadow_color = Color(0.0, 0.02, 0.04, 0.45)
+	box_sb.shadow_size = 8
+	box.add_theme_stylebox_override("panel", box_sb)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(box)
+
+	# 柔和中心微晕（避免硬边横切线）
+	var halo := UiKit.make_soft_divider(maxf(8.0, side - 24.0),
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.35), true)
+	halo.position = Vector2(12.0, 2.0)
+	box.add_child(halo)
 
 	_portrait = TextureRect.new()
 	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_portrait.position = Vector2(4, 4)
-	_portrait.size = Vector2(maxf(1.0, side - 8.0), maxf(1.0, side - 8.0))
+	_portrait.position = Vector2(6, 6)
+	_portrait.size = Vector2(maxf(1.0, side - 12.0), maxf(1.0, side - 12.0))
 	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 优先用专门画的立绘（assets/sprites/portrait.png，512×512 透明底）；
 	# 没有就退回地图上的主角精灵，保证任何时候都不是空白框。
@@ -172,7 +190,7 @@ func _build() -> void:
 	var hp_bar_h: float = maxf(4.0, h * 0.019)
 	var row_h: float = maxf(float(fs_value) * 1.45, body_h * 0.098)
 	var exp_tag_h: float = maxf(float(fs_exp) * 1.45, body_h * 0.088)
-	var exp_bar_h: float = maxf(3.5, h * 0.017)
+	var exp_bar_h: float = maxf(6.0, h * 0.020)
 
 	# 9 个块（名字/血条/5 行/经验行/经验条）之间共 8 个间隙。
 	# 先按固定高度算剩余空间，再把它均摊进间隙（上限 body_h*0.035），
@@ -194,20 +212,32 @@ func _build() -> void:
 
 	var y: float = body_top + maxf(0.0, (body_h - needed * k) * 0.5)
 
-	# ---- 名字 + 等级
-	var lv_w: float = right_w * 0.34
+	# ---- 名字 + 等级胶囊徽章
+	var lv_w: float = clampf(right_w * 0.34, 44.0, 96.0)
 	_name_label = UiKit.make_label("鲸鱼娘", fsn, MtPalette.ACCENT)
+	_name_label.add_theme_color_override("font_outline_color", Color(0.01, 0.04, 0.06, 0.80))
+	_name_label.add_theme_constant_override("outline_size", 3)
 	_name_label.position = Vector2(right_x, y)
-	_name_label.size = Vector2(maxf(1.0, right_w - lv_w), name_h * k)
+	_name_label.size = Vector2(maxf(1.0, right_w - lv_w - 4.0), name_h * k)
 	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	panel.add_child(_name_label)
 
+	var lv_pill_h := maxf(16.0, name_h * k * 0.78)
+	var lv_pill := Panel.new()
+	lv_pill.position = Vector2(right_x + right_w - lv_w, y + (name_h * k - lv_pill_h) * 0.5)
+	lv_pill.size = Vector2(lv_w, lv_pill_h)
+	lv_pill.add_theme_stylebox_override("panel",
+		UiKit.pill_style(Color(0.08, 0.24, 0.16, 0.78),
+			Color(MtPalette.EXP_COLOR.r, MtPalette.EXP_COLOR.g, MtPalette.EXP_COLOR.b, 0.55),
+			int(round(lv_pill_h * 0.5)), 1))
+	lv_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(lv_pill)
+
 	_lv_label = UiKit.make_label("Lv.1", fsl, MtPalette.EXP_COLOR)
-	_lv_label.position = Vector2(right_x + right_w - lv_w, y)
-	_lv_label.size = Vector2(lv_w, name_h * k)
-	_lv_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_lv_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_lv_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lv_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	panel.add_child(_lv_label)
+	lv_pill.add_child(_lv_label)
 	y += (name_h + gap) * k
 
 	# ---- 血条（数值写在它下方的「生命」行里，避免和条重叠）
@@ -273,22 +303,42 @@ func _build() -> void:
 	panel.add_child(_bar_exp)
 
 
-## 一行「标签 + 数值」，返回数值 Label。
+## 一行「柔底胶囊 + 语义色条 + 标签 + 数值」，返回数值 Label。
 func _add_row(parent: Control, tag_text: String, y: float, row_h: float,
 		inner_w: float, pad: float, fs_tag: int, fs_value: int, color: Color) -> Label:
-	var tag_w: float = inner_w * 0.30
+	var row_bg := Panel.new()
+	row_bg.position = Vector2(pad, y)
+	row_bg.size = Vector2(inner_w, row_h)
+	row_bg.add_theme_stylebox_override("panel",
+		UiKit.well_style(MtPalette.PANEL_ROW,
+			Color(MtPalette.BORDER.r, MtPalette.BORDER.g, MtPalette.BORDER.b, 0.22), 6))
+	row_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row_bg)
+
+	var bar_h := maxf(8.0, row_h * 0.52)
+	var dot := ColorRect.new()
+	dot.color = Color(color.r, color.g, color.b, 0.85)
+	dot.position = Vector2(6.0, (row_h - bar_h) * 0.5)
+	dot.size = Vector2(3.0, bar_h)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row_bg.add_child(dot)
+
+	var text_left := 15.0
+	var text_right := 8.0
+	var avail_w := maxf(16.0, inner_w - text_left - text_right)
+	var tag_w: float = avail_w * 0.28
 	var t := UiKit.make_label(tag_text, fs_tag, MtPalette.DIM)
-	t.position = Vector2(pad, y)
+	t.position = Vector2(text_left, 0.0)
 	t.size = Vector2(tag_w, row_h)
 	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	parent.add_child(t)
+	row_bg.add_child(t)
 
 	var v := UiKit.make_label("-", fs_value, color)
-	v.position = Vector2(pad + tag_w, y)
-	v.size = Vector2(inner_w - tag_w, row_h)
+	v.position = Vector2(text_left + tag_w, 0.0)
+	v.size = Vector2(avail_w - tag_w, row_h)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	parent.add_child(v)
+	row_bg.add_child(v)
 	return v
 
 

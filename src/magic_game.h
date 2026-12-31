@@ -57,6 +57,10 @@ public:
 	//                  bosses:[{id, name, kind, alive}]}
 	// 表现层用它决定「楼梯/出口上锁」的提示与 HUD 上的 BOSS 标记。
 	Dictionary get_level_info() const;
+	/// 当前楼层机关状态（供表现层显示提示 / 自动化重新寻路）：
+	/// {chapter, coral_a, coral_b, tide_high, tide_mode:""|"low"|"high",
+	///  bone_iron, bone_fury, bone_revive, active_bones:[...]}
+	Dictionary get_mechanism_info() const;
 
 	// ---- 状态查询 -------------------------------------------------------
 	int get_floor() const;
@@ -108,8 +112,10 @@ public:
 	// 把未摆放区里的一件物件摆到 (x, y)（左上角）。成功 book_placed，
 	// 越界/重叠/未拥有返回 book_fail + reason。
 	Dictionary place_book_item(int item_id, int x, int y);
+	Dictionary place_book_item_rot(int item_id, int x, int y, int rot);
 	// 书页上第 index 件物件挪到 (x, y)。成功 book_moved。
 	Dictionary move_book_item(int index, int x, int y);
+	Dictionary move_book_item_rot(int index, int x, int y, int rot);
 	// 书页上第 index 件物件拿回未摆放区。成功 book_removed。
 	Dictionary remove_book_item(int index);
 	// 非战斗工具（回城卷轴）的主动使用。战斗道具走自动开火，不从这里用。
@@ -199,6 +205,10 @@ public:
 	// 表现层**只许显示 title 与 lines**，不许再从别的字段二次推断规则。
 	Dictionary get_craft_info(int book_index, int bag_index);
 
+	// ---- 多途径合成 / 淬炼 / 提纯（同名融合 / 宝石淬炼 / 灵药调和 / 材料提纯 / 晶心凝聚）----
+	// recipe_id: "dup_fuse" | "catalyst_forge" | "brew_elixir" | "refine_mat" | "gem_heart"
+	Dictionary craft_alt_recipe(String recipe_id, int book_index, int bag_index);
+
 	// ---- 游戏图鉴（第六十五轮，用户 m08021 需求 2「游戏图鉴」）-------------
 	// ★ 为什么整张表由 C++ 吐：
 	//   图鉴上的每个数字（怪物 hp/atk/def、道具效果、书页格数）都是**规则数据**，
@@ -264,6 +274,15 @@ public:
 	// 每个 event 描述一只怪物做了什么（走 / 打），表现层据此演出。
 	Dictionary monster_turn();
 
+	// ---- 2.0 即时动作战斗桥接（Phase 1：自由移动 + 自动索敌）--------------
+	// 所有属性变更、受伤/死亡/复活、击杀掉落、地块拾取与切层仍由 C++ 作为唯一真源。
+	Dictionary rt_take_damage(int raw_dmg, const String &source_name);
+	Dictionary rt_heal(int amount, int max_hp_bonus = 0);
+	Dictionary rt_kill_monster(int monster_id, int cell_x, int cell_y);
+	Dictionary rt_interact_cell(int cell_x, int cell_y);
+	Dictionary rt_get_monster_def(int monster_id) const;
+	Dictionary rt_grant_item(int item_id, int grade = 1);
+
 	// ---- 存读档 ---------------------------------------------------------
 	bool save_game(const String &path);
 	bool load_game(const String &path);
@@ -311,6 +330,7 @@ private:
 	int m_gold = mt::INIT_GOLD;
 	int m_exp = mt::INIT_EXP;
 	int m_level = mt::INIT_LEVEL;
+	int m_cost_bonus = 0; // 海魂扩容珠等道具提供的永久武器 Cost 上限加成
 	int m_key_yellow = mt::INIT_KEY_YELLOW;
 	int m_key_blue = mt::INIT_KEY_BLUE;
 	int m_key_red = mt::INIT_KEY_RED;
@@ -397,6 +417,8 @@ private:
 	double m_rt_player_cd = 0.0; // 玩家距下次出手的剩余秒数
 	double m_rt_enemy_cd = 0.0;  // 敌人距下次出手的剩余秒数
 	double m_rt_elapsed = 0.0;   // 战斗已进行秒数
+	/// 开战时锁定的骨碑支援位掩码：1=铁骨 2=狂潮 4=复苏。
+	uint8_t m_cb_buff_mask = 0;
 	int m_rt_player_swings = 0;  // 玩家出手次数（含 miss）
 	int m_rt_enemy_swings = 0;   // 敌人出手次数（含 miss）
 	int m_rt_misses = 0;         // 玩家 miss 次数（给 UI 展示命中率）
@@ -408,6 +430,9 @@ private:
 
 	// 可变的楼层格子副本（开门/拾取会就地改动，reset 时从静态表恢复）
 	mt::Cell m_grid[mt::MAX_FLOOR][mt::MAP_H][mt::MAP_W];
+	// 每层动态机关状态：bit0 赤珊瑚开、bit1 蓝珊瑚开、bit2 涨潮。
+	// 与 m_grid 一样是「整局状态」，随存档落盘；reset 时全部清零。
+	uint8_t m_floor_flags[mt::MAX_FLOOR] = {};
 
 	std::vector<String> m_log;
 	Array m_action_logs;
@@ -421,6 +446,11 @@ private:
 	void clear_action_logs();
 
 	Dictionary make_result(const char *type, bool ok) const;
+	/// 当前层某怪受到哪些骨碑支援（位掩码，按到碑的曼哈顿距离 <=3）。
+	uint8_t monster_buff_mask(int x, int y) const;
+	/// 骨碑支援到有效属性：防御倍率 / 攻击速度倍率 / 复苏每秒回血比例。
+	int buffed_monster_def(int monster_id, uint8_t mask) const;
+	double buffed_monster_speed(int monster_id, uint8_t mask) const;
 	Dictionary stats_dict() const;
 	Dictionary shop_dict() const;
 	/// 打碎一块暗墙（裂缝墙），把它变成空地。
@@ -497,7 +527,8 @@ private:
 	// （对齐 mt::Cell::monster_hp 的 0 语义）。
 	// 注意：金币/经验始终按 monster_table() 的整份给，不随残血打折，
 	// 否则玩家会用炸弹把怪物削残再补刀刷资源。
-	bool resolve_combat_hp(int monster_id, int cur_hp, int &out_loss, int &out_gold, int &out_exp) const;
+	bool resolve_combat_hp(int monster_id, int cur_hp, int &out_loss, int &out_gold, int &out_exp,
+			uint8_t buff_mask = 0) const;
 	// 货架上第 index 格对应的商品池下标；空位返回 -1。
 	int offer_pool_index(int index) const;
 
@@ -532,6 +563,11 @@ private:
 	// 书页提供的常驻攻击/防御加成。
 	int book_atk_bonus() const;
 	int book_def_bonus() const;
+	// 2.0 书页武器流派锁定 & Cost 上限（初始 6 + 升级成长 + 扩容道具）。
+	int weapon_cost_cap() const { return mt::INIT_WEAPON_COST_CAP + (m_level - 1) + m_cost_bonus; }
+	int book_weapon_cost_used() const;
+	int book_locked_weapon_class() const;
+	bool book_weapon_allowed(int book_id, String &out_reason) const;
 	// ★ 单件常驻件实际提供的攻/防。放在这里是为了让 book_dict()（界面看到的
 	//   数字）与 book_atk_bonus()（真正生效的数字）共用同一段算法 ——
 	//   两处各写一遍，改比例时一定会漏掉一处，然后界面与战斗对不上。

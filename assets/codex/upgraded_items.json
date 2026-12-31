@@ -1,507 +1,98 @@
 {
-  "source": "Qoder 六品级道具图鉴设计稿",
-  "source_dir": "_mt_synthesis/icons",
-  "note": "六品级美术设计稿；数值与机制为 Qoder 设计稿，实际战斗结算以游戏内规则为准。",
-  "tiers": [
-    "白",
-    "绿",
-    "蓝",
-    "紫",
-    "金",
-    "红"
-  ],
-  "series_count": 9,
-  "item_count": 54,
+  "source": "深海魔塔 · 六品级进化图鉴（全套重绘实装版）",
+  "note": "全部对应游戏内实装可收集道具；支持「专属材料升阶」「同名二合一融合」「跨道具宝石/灵药淬炼」等多途径进化。",
+  "tiers": ["白", "绿", "蓝", "紫", "金", "红"],
+  "series_count": 8,
+  "item_count": 48,
   "series": [
     {
       "key": "01_sword",
       "series": "深海大剑",
       "category": "attack",
-      "category_name": "攻击",
-      "role": "定位：稳定高攻武器；高阶破甲、吸血与斩杀。",
+      "category_name": "武器",
+      "role": "占 1×3 开火重刃；途径：材料升阶 / 同名二合一 / 攻击宝石淬炼。",
       "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "潮痕铁剑",
-          "icon": "upgraded/01_sword_g0",
-          "stat": "ATK +50",
-          "effects": [
-            "基础重击"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠藻战刃",
-          "icon": "upgraded/01_sword_g1",
-          "stat": "ATK +70",
-          "effects": [
-            "斩击伤害 +5%"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮巨剑",
-          "icon": "upgraded/01_sword_g2",
-          "stat": "ATK +95",
-          "effects": [
-            "每 3 回合追加 80% 斩击"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊裂潮剑",
-          "icon": "upgraded/01_sword_g3",
-          "stat": "ATK +125",
-          "effects": [
-            "破甲：无视 50% 防御"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金鲸骨剑",
-          "icon": "upgraded/01_sword_g4",
-          "stat": "ATK +160",
-          "effects": [
-            "吸血 20%"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血海皇剑",
-          "icon": "upgraded/01_sword_g5",
-          "stat": "ATK +200",
-          "effects": [
-            "吸血 30%",
-            "HP<20% 直接斩杀"
-          ]
-        }
+        {"grade": 0, "grade_index": 1, "tier": "白", "tier_color": "#e6e9ec", "name": "潮痕铁剑", "icon": "upgraded/01_sword_g0", "stat": "单击 +50 · 冷却 3 回合", "effects": ["基础重击"]},
+        {"grade": 1, "grade_index": 2, "tier": "绿", "tier_color": "#4ade80", "name": "翠藻战刃", "icon": "upgraded/01_sword_g1", "stat": "单击 +70 · 冷却 3 回合", "effects": ["伤害提升至 140%"]},
+        {"grade": 2, "grade_index": 3, "tier": "蓝", "tier_color": "#60a5fa", "name": "霜潮巨剑", "icon": "upgraded/01_sword_g2", "stat": "单击 +95 · 冷却 2 回合", "effects": ["伤害 190%", "冷却缩短 1 回合"]},
+        {"grade": 3, "grade_index": 4, "tier": "紫", "tier_color": "#c084fc", "name": "深渊裂潮剑", "icon": "upgraded/01_sword_g3", "stat": "单击 +125 · 冷却 2 回合", "effects": ["伤害 250%", "破防：无视目标防御"]},
+        {"grade": 4, "grade_index": 5, "tier": "金", "tier_color": "#fbbf24", "name": "鎏金鲸骨剑", "icon": "upgraded/01_sword_g4", "stat": "单击 +160 · 冷却 1 回合", "effects": ["伤害 320% · 破防", "吸血 20% · 每回合触发"]},
+        {"grade": 5, "grade_index": 6, "tier": "红", "tier_color": "#f87171", "name": "炽血海皇剑", "icon": "upgraded/01_sword_g5", "stat": "单击 +200 · 冷却 1 回合", "effects": ["伤害 400% · 破防", "吸血 30% · 每回合爆发"]}
       ]
     },
     {
       "key": "02_dagger",
-      "series": "裂潮匕首",
+      "series": "淬毒短匕",
       "category": "attack",
-      "category_name": "攻击",
-      "role": "定位：高频连击武器；吃暴击/背刺，适合清杂与滚雪球。",
+      "category_name": "武器",
+      "role": "占 1×2 轻快连击刃；途径：材料升阶 / 同名二合一 / 攻击宝石淬炼。",
       "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "贝壳短匕",
-          "icon": "upgraded/02_dagger_g0",
-          "stat": "ATK +15",
-          "effects": [
-            "出手快：冷却 2 回合"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠鳞匕首",
-          "icon": "upgraded/02_dagger_g1",
-          "stat": "ATK +21",
-          "effects": [
-            "连击：每次出手 2 段"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮双匕",
-          "icon": "upgraded/02_dagger_g2",
-          "stat": "ATK +29",
-          "effects": [
-            "暴击 15%（1.5×）"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊影刃",
-          "icon": "upgraded/02_dagger_g3",
-          "stat": "ATK +38",
-          "effects": [
-            "背刺：满血目标 +40%"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金鲨齿匕",
-          "icon": "upgraded/02_dagger_g4",
-          "stat": "ATK +48",
-          "effects": [
-            "暴击 25% · 连击 3 段"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血弑神匕",
-          "icon": "upgraded/02_dagger_g5",
-          "stat": "ATK +60",
-          "effects": [
-            "处决：HP<30% 伤害 ×2"
-          ]
-        }
+        {"grade": 0, "grade_index": 1, "tier": "白", "tier_color": "#e6e9ec", "name": "贝壳短匕", "icon": "upgraded/02_dagger_g0", "stat": "单击 +15 · 冷却 2 回合", "effects": ["高频连击"]},
+        {"grade": 1, "grade_index": 2, "tier": "绿", "tier_color": "#4ade80", "name": "翠鳞毒匕", "icon": "upgraded/02_dagger_g1", "stat": "单击 +21 · 冷却 2 回合", "effects": ["伤害提升至 140%"]},
+        {"grade": 2, "grade_index": 3, "tier": "蓝", "tier_color": "#60a5fa", "name": "霜潮快刃", "icon": "upgraded/02_dagger_g2", "stat": "单击 +29 · 冷却 1 回合", "effects": ["伤害 190%", "每回合稳定出手"]},
+        {"grade": 3, "grade_index": 4, "tier": "紫", "tier_color": "#c084fc", "name": "深渊影刃", "icon": "upgraded/02_dagger_g3", "stat": "单击 +38 · 冷却 1 回合", "effects": ["伤害 250%", "破防：无视目标防御"]},
+        {"grade": 4, "grade_index": 5, "tier": "金", "tier_color": "#fbbf24", "name": "鎏金鲨齿匕", "icon": "upgraded/02_dagger_g4", "stat": "单击 +48 · 冷却 1 回合", "effects": ["伤害 320% · 破防", "吸血 20%"]},
+        {"grade": 5, "grade_index": 6, "tier": "红", "tier_color": "#f87171", "name": "炽血弑神匕", "icon": "upgraded/02_dagger_g5", "stat": "单击 +60 · 冷却 1 回合", "effects": ["伤害 400% · 破防", "吸血 30% · 极速续战"]}
       ]
     },
     {
       "key": "03_shield",
       "series": "珊瑚重盾",
       "category": "defense",
-      "category_name": "防御",
-      "role": "定位：减伤、格挡与反伤；顶级多一条命。",
+      "category_name": "防具",
+      "role": "占 2×2 常驻重盾；途径：材料升阶 / 同名二合一 / 防御宝石淬炼。",
       "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "珊瑚木盾",
-          "icon": "upgraded/03_shield_g0",
-          "stat": "DEF +40",
-          "effects": [
-            "基础护甲"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠甲圆盾",
-          "icon": "upgraded/03_shield_g1",
-          "stat": "DEF +56",
-          "effects": [
-            "受到伤害 -5%"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮壁垒",
-          "icon": "upgraded/03_shield_g2",
-          "stat": "DEF +76",
-          "effects": [
-            "10% 格挡"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊礁石盾",
-          "icon": "upgraded/03_shield_g3",
-          "stat": "DEF +100",
-          "effects": [
-            "反伤 10%"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金鲸甲盾",
-          "icon": "upgraded/03_shield_g4",
-          "stat": "DEF +128",
-          "effects": [
-            "格挡 20% · 反伤 20%"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血海皇盾",
-          "icon": "upgraded/03_shield_g5",
-          "stat": "DEF +160",
-          "effects": [
-            "格挡 30% · 反伤 30%",
-            "每层免死 1 次"
-          ]
-        }
+        {"grade": 0, "grade_index": 1, "tier": "白", "tier_color": "#e6e9ec", "name": "珊瑚木盾", "icon": "upgraded/03_shield_g0", "stat": "常驻 DEF +40", "effects": ["摆上书页常驻生效"]},
+        {"grade": 1, "grade_index": 2, "tier": "绿", "tier_color": "#4ade80", "name": "翠甲龟盾", "icon": "upgraded/03_shield_g1", "stat": "常驻 DEF +56", "effects": ["防御成长 140%"]},
+        {"grade": 2, "grade_index": 3, "tier": "蓝", "tier_color": "#60a5fa", "name": "霜潮壁垒", "icon": "upgraded/03_shield_g2", "stat": "常驻 DEF +76", "effects": ["防御成长 190%"]},
+        {"grade": 3, "grade_index": 4, "tier": "紫", "tier_color": "#c084fc", "name": "深渊礁石盾", "icon": "upgraded/03_shield_g3", "stat": "常驻 DEF +100", "effects": ["防御成长 250%"]},
+        {"grade": 4, "grade_index": 5, "tier": "金", "tier_color": "#fbbf24", "name": "鎏金鲸甲盾", "icon": "upgraded/03_shield_g4", "stat": "常驻 DEF +128", "effects": ["防御成长 320%"]},
+        {"grade": 5, "grade_index": 6, "tier": "红", "tier_color": "#f87171", "name": "炽血海皇盾", "icon": "upgraded/03_shield_g5", "stat": "常驻 DEF +160", "effects": ["防御成长 400% · 铜墙铁壁"]}
       ]
     },
     {
-      "key": "04_amulet",
-      "series": "潮汐护符",
-      "category": "defense",
-      "category_name": "防御",
-      "role": "定位：防御与护盾成长；低血时额外强化。",
+      "key": "04_spear",
+      "series": "骨刺长矛",
+      "category": "attack",
+      "category_name": "武器",
+      "role": "占 1×3 天然破防长矛；途径：材料升阶 / 同名二合一 / 攻击宝石淬炼。",
       "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "潮纹护符",
-          "icon": "upgraded/04_amulet_g0",
-          "stat": "DEF +5",
-          "effects": [
-            "基础防御"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠珠护符",
-          "icon": "upgraded/04_amulet_g1",
-          "stat": "DEF +7",
-          "effects": [
-            "生命上限 +5%"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮之心",
-          "icon": "upgraded/04_amulet_g2",
-          "stat": "DEF +10",
-          "effects": [
-            "每 6 回合 8% 护盾"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊潮核",
-          "icon": "upgraded/04_amulet_g3",
-          "stat": "DEF +13",
-          "effects": [
-            "HP<30% 防御 +30%"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金海魂符",
-          "icon": "upgraded/04_amulet_g4",
-          "stat": "DEF +16",
-          "effects": [
-            "护盾 12% · 减伤 10%"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血潮汐圣徽",
-          "icon": "upgraded/04_amulet_g5",
-          "stat": "DEF +20",
-          "effects": [
-            "开场护盾 20%",
-            "每回合回复 2%"
-          ]
-        }
+        {"grade": 0, "grade_index": 1, "tier": "白", "tier_color": "#e6e9ec", "name": "骨刺短矛", "icon": "upgraded/04_spear_g0", "stat": "单击 +35 · 冷却 4 回合", "effects": ["天生破防：无视护甲"]},
+        {"grade": 1, "grade_index": 2, "tier": "绿", "tier_color": "#4ade80", "name": "翠藻倒钩矛", "icon": "upgraded/04_spear_g1", "stat": "单击 +49 · 冷却 4 回合", "effects": ["伤害 140% · 破防"]},
+        {"grade": 2, "grade_index": 3, "tier": "蓝", "tier_color": "#60a5fa", "name": "霜潮冰枪", "icon": "upgraded/04_spear_g2", "stat": "单击 +67 · 冷却 3 回合", "effects": ["伤害 190% · 破防", "冷却缩短 1 回合"]},
+        {"grade": 3, "grade_index": 4, "tier": "紫", "tier_color": "#c084fc", "name": "深渊三叉戟", "icon": "upgraded/04_spear_g3", "stat": "单击 +88 · 冷却 3 回合", "effects": ["伤害 250% · 破防"]},
+        {"grade": 4, "grade_index": 5, "tier": "金", "tier_color": "#fbbf24", "name": "鎏金沧溟戟", "icon": "upgraded/04_spear_g4", "stat": "单击 +112 · 冷却 2 回合", "effects": ["伤害 320% · 破防", "吸血 20% · 冷却 -2"]},
+        {"grade": 5, "grade_index": 6, "tier": "红", "tier_color": "#f87171", "name": "炽血海皇圣戟", "icon": "upgraded/04_spear_g5", "stat": "单击 +140 · 冷却 2 回合", "effects": ["伤害 400% · 破防", "吸血 30% · 塔主克星"]}
       ]
     },
     {
       "key": "05_potion_red",
       "series": "红药水",
-      "category": "recovery",
+      "category": "heal",
       "category_name": "恢复",
-      "role": "定位：急救与续命；顶级自带一次复活。",
+      "role": "占 1×1 生命药剂；途径：两瓶同款合成升阶 / 红+蓝药水跨系调和深海灵药。",
       "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "红药水",
-          "icon": "upgraded/05_potion_red_g0",
-          "stat": "回复 10% 上限",
-          "effects": [
-            "立即回复（至少 300）"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠藻愈液",
-          "icon": "upgraded/05_potion_red_g1",
-          "stat": "回复 14% 上限",
-          "effects": [
-            "之后 2 回合受伤 -10%"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮回春露",
-          "icon": "upgraded/05_potion_red_g2",
-          "stat": "回复 19% 上限",
-          "effects": [
-            "持续回复 3 回合（每回合 3%）"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊血珊瑚露",
-          "icon": "upgraded/05_potion_red_g3",
-          "stat": "回复 25% 上限",
-          "effects": [
-            "净化负面 + 持续回复"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金生命琼浆",
-          "icon": "upgraded/05_potion_red_g4",
-          "stat": "回复 32% 上限",
-          "effects": [
-            "溢出转护盾（上限 20%）"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血不死药",
-          "icon": "upgraded/05_potion_red_g5",
-          "stat": "回复 40% 上限",
-          "effects": [
-            "死亡时自动复活 50% HP",
-            "每层 1 次"
-          ]
-        }
+        {"grade": 0, "grade_index": 1, "tier": "白", "tier_color": "#e6e9ec", "name": "红药水", "icon": "upgraded/05_potion_red_g0", "stat": "回复 10% 上限（≥300）", "effects": ["基础生命恢复"]},
+        {"grade": 1, "grade_index": 2, "tier": "绿", "tier_color": "#4ade80", "name": "翠藻愈液", "icon": "upgraded/05_potion_red_g1", "stat": "回复量 140%（≥420）", "effects": ["两瓶白药合成"]},
+        {"grade": 2, "grade_index": 3, "tier": "蓝", "tier_color": "#60a5fa", "name": "霜潮回春露", "icon": "upgraded/05_potion_red_g2", "stat": "回复量 190%（≥570）", "effects": ["书页自动饮用冷却 -1"]},
+        {"grade": 3, "grade_index": 4, "tier": "紫", "tier_color": "#c084fc", "name": "深渊血珊瑚露", "icon": "upgraded/05_potion_red_g3", "stat": "回复量 250%（≥750）", "effects": ["高效续航"]},
+        {"grade": 4, "grade_index": 5, "tier": "金", "tier_color": "#fbbf24", "name": "鎏金生命琼浆", "icon": "upgraded/05_potion_red_g4", "stat": "回复量 320%（≥960）", "effects": ["书页自动饮用冷却 -2"]},
+        {"grade": 5, "grade_index": 6, "tier": "红", "tier_color": "#f87171", "name": "炽血不死药", "icon": "upgraded/05_potion_red_g5", "stat": "回复量 400%（≥1,200）", "effects": ["顶阶生命琼浆"]}
       ]
     },
     {
       "key": "06_potion_blue",
       "series": "蓝药水",
-      "category": "recovery",
-      "category_name": "恢复",
-      "role": "定位：堆生命上限与全属性，长线成长件。",
+      "category": "heal",
+      "category_name": "成长",
+      "role": "占 1×1 上限药剂；途径：两瓶同款合成升阶 / 红+蓝药水跨系调和深海灵药。",
       "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "蓝药水",
-          "icon": "upgraded/06_potion_blue_g0",
-          "stat": "上限 +6%",
-          "effects": [
-            "上限与当前 HP 同加"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠潮灵液",
-          "icon": "upgraded/06_potion_blue_g1",
-          "stat": "上限 +8.4%",
-          "effects": [
-            "每层开始回复 10%"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮涌泉",
-          "icon": "upgraded/06_potion_blue_g2",
-          "stat": "上限 +11.4%",
-          "effects": [
-            "每层首次受伤 -20%"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊潮髓",
-          "icon": "upgraded/06_potion_blue_g3",
-          "stat": "上限 +15%",
-          "effects": [
-            "上限额外 +15% · 减伤 5%"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金海魄琼浆",
-          "icon": "upgraded/06_potion_blue_g4",
-          "stat": "上限 +19.2%",
-          "effects": [
-            "全属性 +5%"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血潮汐圣泉",
-          "icon": "upgraded/06_potion_blue_g5",
-          "stat": "上限 +24%",
-          "effects": [
-            "全属性 +10%",
-            "每回合回复 1%"
-          ]
-        }
+        {"grade": 0, "grade_index": 1, "tier": "白", "tier_color": "#e6e9ec", "name": "蓝药水", "icon": "upgraded/06_potion_blue_g0", "stat": "上限 +6%（≥100）", "effects": ["永久提升生命上限"]},
+        {"grade": 1, "grade_index": 2, "tier": "绿", "tier_color": "#4ade80", "name": "翠潮灵液", "icon": "upgraded/06_potion_blue_g1", "stat": "上限成长 140%（≥140）", "effects": ["两瓶白药合成"]},
+        {"grade": 2, "grade_index": 3, "tier": "蓝", "tier_color": "#60a5fa", "name": "霜潮涌泉", "icon": "upgraded/06_potion_blue_g2", "stat": "上限成长 190%（≥190）", "effects": ["书页自动触发冷却 -1"]},
+        {"grade": 3, "grade_index": 4, "tier": "紫", "tier_color": "#c084fc", "name": "深渊潮髓", "icon": "upgraded/06_potion_blue_g3", "stat": "上限成长 250%（≥250）", "effects": ["厚积薄发"]},
+        {"grade": 4, "grade_index": 5, "tier": "金", "tier_color": "#fbbf24", "name": "鎏金海魄琼浆", "icon": "upgraded/06_potion_blue_g4", "stat": "上限成长 320%（≥320）", "effects": ["书页自动触发冷却 -2"]},
+        {"grade": 5, "grade_index": 6, "tier": "红", "tier_color": "#f87171", "name": "炽血潮汐圣泉", "icon": "upgraded/06_potion_blue_g5", "stat": "上限成长 400%（≥400）", "effects": ["顶阶生命源泉"]}
       ]
     },
     {
@@ -509,245 +100,29 @@
       "series": "深海炸弹",
       "category": "special",
       "category_name": "特殊",
-      "role": "定位：按怪物最大生命削血；顶级控场。",
+      "role": "占 2×2 百分比爆破雷；途径：材料升阶 / 同名二合一 / 攻击宝石淬炼。",
       "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "深海炸弹",
-          "icon": "upgraded/07_bomb_g0",
-          "stat": "削血 25%",
-          "effects": [
-            "单体削血（至少 400）"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠藻爆雷",
-          "icon": "upgraded/07_bomb_g1",
-          "stat": "削血 32%",
-          "effects": [
-            "眩晕 1 回合"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮震爆弹",
-          "icon": "upgraded/07_bomb_g2",
-          "stat": "削血 40%",
-          "effects": [
-            "削防 15%（3 回合）"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊裂礁雷",
-          "icon": "upgraded/07_bomb_g3",
-          "stat": "削血 48%",
-          "effects": [
-            "眩晕 + 削防"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金鲸爆弹",
-          "icon": "upgraded/07_bomb_g4",
-          "stat": "削血 56%",
-          "effects": [
-            "连锁：相邻怪 50% 伤害"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血灭潮雷",
-          "icon": "upgraded/07_bomb_g5",
-          "stat": "削血 65%",
-          "effects": [
-            "非 Boss 削 50% 生命",
-            "Boss 削 25% 生命"
-          ]
-        }
+        {"grade": 0, "grade_index": 1, "tier": "白", "tier_color": "#e6e9ec", "name": "深海炸弹", "icon": "upgraded/07_bomb_g0", "stat": "削 25% 满血（≥400）", "effects": ["每 8 回合爆破"]},
+        {"grade": 1, "grade_index": 2, "tier": "绿", "tier_color": "#4ade80", "name": "翠藻海胆雷", "icon": "upgraded/07_bomb_g1", "stat": "削 30% 满血（≥560）", "effects": ["爆破威力大幅提升"]},
+        {"grade": 2, "grade_index": 3, "tier": "蓝", "tier_color": "#60a5fa", "name": "霜潮震爆弹", "icon": "upgraded/07_bomb_g2", "stat": "削 36% 满血（≥760）", "effects": ["冷却缩短至 7 回合"]},
+        {"grade": 3, "grade_index": 4, "tier": "紫", "tier_color": "#c084fc", "name": "深渊裂礁雷", "icon": "upgraded/07_bomb_g3", "stat": "削 44% 满血（≥1,000）", "effects": ["高阶精英克星"]},
+        {"grade": 4, "grade_index": 5, "tier": "金", "tier_color": "#fbbf24", "name": "鎏金鲸爆弹", "icon": "upgraded/07_bomb_g4", "stat": "削 52% 满血（≥1,280）", "effects": ["冷却缩短至 6 回合"]},
+        {"grade": 5, "grade_index": 6, "tier": "红", "tier_color": "#f87171", "name": "炽血灭潮核心", "icon": "upgraded/07_bomb_g5", "stat": "削 62% 满血（≥1,600）", "effects": ["毁灭性百分比爆破"]}
       ]
     },
     {
       "key": "08_revive",
       "series": "潮汐之心",
       "category": "special",
-      "category_name": "特殊",
-      "role": "定位：被动保险；成长提升复活次数、回复与无敌。",
+      "category_name": "圣物",
+      "role": "占 2×2 复活圣物；途径：材料升阶 / 同名二合一 / 深海灵药注能（也可由攻+防宝石凝聚）。",
       "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "潮汐之心",
-          "icon": "upgraded/08_revive_g0",
-          "stat": "复活 1 次 · 30%",
-          "effects": [
-            "致死时自动消耗"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠潮之息",
-          "icon": "upgraded/08_revive_g1",
-          "stat": "复活 1 次 · 50%",
-          "effects": [
-            "复活回复 50%"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮回魂珠",
-          "icon": "upgraded/08_revive_g2",
-          "stat": "复活 2 次 · 50%",
-          "effects": [
-            "复活 2 次"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊不灭心",
-          "icon": "upgraded/08_revive_g3",
-          "stat": "复活 2 次 · 70%",
-          "effects": [
-            "复活 70% + 1 回合无敌"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金海魂珠",
-          "icon": "upgraded/08_revive_g4",
-          "stat": "复活 3 次 · 满血",
-          "effects": [
-            "复活 3 次满血",
-            "+ 1 回合无敌"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血永生之心",
-          "icon": "upgraded/08_revive_g5",
-          "stat": "复活 3 次 · 满血",
-          "effects": [
-            "2 回合无敌",
-            "复活后本层全属性 +10%"
-          ]
-        }
-      ]
-    },
-    {
-      "key": "09_core",
-      "series": "潮汐核心",
-      "category": "cross",
-      "category_name": "跨系",
-      "role": "定位：跨系终极件；全属性成长 + 复合特效。",
-      "grades": [
-        {
-          "grade": 0,
-          "grade_index": 1,
-          "tier": "白",
-          "tier_color": "#e6e9ec",
-          "name": "潮汐核晶",
-          "icon": "upgraded/09_core_g0",
-          "stat": "全属性 +5%",
-          "effects": [
-            "攻/防/生命上限 +5%"
-          ]
-        },
-        {
-          "grade": 1,
-          "grade_index": 2,
-          "tier": "绿",
-          "tier_color": "#4ade80",
-          "name": "翠潮结晶",
-          "icon": "upgraded/09_core_g1",
-          "stat": "全属性 +7%",
-          "effects": [
-            "+7% · 每 8 回合回 5%"
-          ]
-        },
-        {
-          "grade": 2,
-          "grade_index": 3,
-          "tier": "蓝",
-          "tier_color": "#60a5fa",
-          "name": "霜潮棱晶",
-          "icon": "upgraded/09_core_g2",
-          "stat": "全属性 +10%",
-          "effects": [
-            "+10% · 每 6 回合回 5%"
-          ]
-        },
-        {
-          "grade": 3,
-          "grade_index": 4,
-          "tier": "紫",
-          "tier_color": "#c084fc",
-          "name": "深渊核晶",
-          "icon": "upgraded/09_core_g3",
-          "stat": "全属性 +13%",
-          "effects": [
-            "+13% · 破甲 10%"
-          ]
-        },
-        {
-          "grade": 4,
-          "grade_index": 5,
-          "tier": "金",
-          "tier_color": "#fbbf24",
-          "name": "鎏金海皇核",
-          "icon": "upgraded/09_core_g4",
-          "stat": "全属性 +16%",
-          "effects": [
-            "+16% · 吸血 10%"
-          ]
-        },
-        {
-          "grade": 5,
-          "grade_index": 6,
-          "tier": "红",
-          "tier_color": "#f87171",
-          "name": "炽血永恒核",
-          "icon": "upgraded/09_core_g5",
-          "stat": "全属性 +20%",
-          "effects": [
-            "+20% · 每 3 回合追加一击"
-          ]
-        }
+        {"grade": 0, "grade_index": 1, "tier": "白", "tier_color": "#e6e9ec", "name": "潮汐之心", "icon": "upgraded/08_revive_g0", "stat": "致死回满 · 1 回合无敌", "effects": ["被动保命复活"]},
+        {"grade": 1, "grade_index": 2, "tier": "绿", "tier_color": "#4ade80", "name": "翠潮之息", "icon": "upgraded/08_revive_g1", "stat": "复活时上限 +8%", "effects": ["越战越韧"]},
+        {"grade": 2, "grade_index": 3, "tier": "蓝", "tier_color": "#60a5fa", "name": "霜潮回魂珠", "icon": "upgraded/08_revive_g2", "stat": "复活时上限 +16%", "effects": ["冰潮护体"]},
+        {"grade": 3, "grade_index": 4, "tier": "紫", "tier_color": "#c084fc", "name": "深渊不灭心", "icon": "upgraded/08_revive_g3", "stat": "上限 +25% · 2 回合无敌", "effects": ["无敌时间延长至 2 回合"]},
+        {"grade": 4, "grade_index": 5, "tier": "金", "tier_color": "#fbbf24", "name": "鎏金海魂珠", "icon": "upgraded/08_revive_g4", "stat": "上限 +36% · 2 回合无敌", "effects": ["绝境翻盘利器"]},
+        {"grade": 5, "grade_index": 6, "tier": "红", "tier_color": "#f87171", "name": "炽血永生之心", "icon": "upgraded/08_revive_g5", "stat": "上限 +50% · 2 回合无敌", "effects": ["复活即涅槃强化"]}
       ]
     }
   ]

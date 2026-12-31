@@ -51,6 +51,8 @@ var api: Object = null
 var map_w: int = 11
 var map_h: int = 11
 var tile_size: int = 96
+## 当前章节（1..6）：决定地面/墙体主题贴图与机关配色。
+var _chapter: int = 1
 var _tile_size_from_layout: bool = false    ## true = 显示尺寸由 main.gd 的布局指定
 ## 整体缩放系数：格子**始终**按精灵原生尺寸（96）绘制，然后整个棋盘节点
 ## 统一缩放。这样相邻格的贴图边缘严格对齐、无缝；如果改成把 tile_size
@@ -145,6 +147,15 @@ func set_view_scale(s: float) -> void:
 		return
 	view_scale = s
 	scale = Vector2(s, s)
+	queue_redraw()
+
+
+## 切换章节主题。只换绘制素材，不改任何规则/格子数据。
+func set_chapter(chapter: int) -> void:
+	var c := clampi(chapter, 1, 6)
+	if c == _chapter:
+		return
+	_chapter = c
 	queue_redraw()
 
 
@@ -670,6 +681,9 @@ func _draw() -> void:
 
 func _draw_ground(origin: Vector2) -> void:
 	var floor_tex := SpriteLib.tex("floor")
+	var themed := SpriteLib.tex("chapter/ch%d_floor" % _chapter)
+	if themed != null:
+		floor_tex = themed
 	var board_px := Vector2(map_w, map_h) * float(tile_size)
 
 	if floor_tex != null:
@@ -766,6 +780,8 @@ func _draw_tile(origin: Vector2, cell: Vector2i, info: Dictionary, t: int, fx: V
 		22: # 暗墙（裂缝墙）：画成墙 + 可见裂纹
 			_draw_wall(rect, info, anim_alpha, cell.x * 11 + cell.y)
 			_draw_crack(rect, anim_alpha, cell.x * 11 + cell.y)
+		31, 32, 33, 34, 35, 36, 37, 38, 39, 40:
+			_draw_mechanism(rect, info, t, anim_alpha, anim_tint)
 		_:
 			_draw_object(rect, info, t, anim_alpha * 1.0, anim_tint)
 
@@ -794,6 +810,178 @@ func _draw_crack(rect: Rect2, a: float, seed_key: int) -> void:
 		var bang := ang + rng.randf_range(-0.9, 0.9)
 		draw_line(mid, mid + Vector2(cos(bang), sin(bang)) * length * 0.35,
 			Color(0.06, 0.10, 0.12, 0.75 * a), 1.8)
+
+
+func _ellipse_points(c: Vector2, rx: float, ry: float, n: int = 18) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in n:
+		var ang := TAU * float(i) / float(n)
+		pts.append(c + Vector2(cos(ang) * rx, sin(ang) * ry))
+	return pts
+
+
+## 六章机关的程序化图标（34..40 等类型）。纯几何、随状态实时变化：
+## 珊瑚机关/门成对配色；潮汐机关高亮当前潮位；骨碑有各自颜色的符文与光环。
+func _draw_mechanism(rect: Rect2, info: Dictionary, t: int, a: float, tint: Color) -> void:
+	var c := rect.get_center()
+	var s := rect.size.x
+	var col_a := Color(1.0, 0.52, 0.44)
+	var col_b := Color(0.43, 0.72, 1.0)
+	if t == 31 or t == 33:
+		# 赤珊瑚机关 / 门
+		var active := bool(info.get("active", false))
+		var open := bool(info.get("walkable", false))
+		if t == 31:
+			draw_circle(c + Vector2(0, s * 0.03), s * 0.37, Color(0.10, 0.035, 0.05, 0.78 * a))
+			if active:
+				draw_circle(c, s * 0.45, Color(col_a.r, col_a.g, col_a.b, 0.24 * a))
+			draw_arc(c, s * 0.34, 0, TAU, 28, Color(col_a.r, col_a.g, col_a.b, (1.0 if active else 0.55) * a), s * 0.065)
+			draw_arc(c, s * 0.23, 0, TAU, 24, Color(1.0, 0.85, 0.77, (0.95 if active else 0.45) * a), s * 0.045)
+			# 三瓣珊瑚纹
+			for k in 3:
+				var ang2 := -PI * 0.5 + float(k - 1) * 0.72
+				var tip := c + Vector2(cos(ang2), sin(ang2)) * s * 0.28
+				draw_line(c, tip, Color(1.0, 0.63, 0.52, (1.0 if active else 0.62) * a), s * 0.075)
+				draw_circle(tip, s * 0.048, Color(1.0, 0.86, 0.74, (1.0 if active else 0.6) * a))
+		else:
+			if open:
+				# 门已开：只剩两侧珊瑚柱与地面光痕，玩家/怪物通过不被遮住
+				draw_line(c + Vector2(-s * 0.38, s * 0.43), c + Vector2(-s * 0.38, -s * 0.40),
+					Color(col_a.r, col_a.g, col_a.b, 0.46 * a), s * 0.075)
+				draw_line(c + Vector2(s * 0.38, s * 0.43), c + Vector2(s * 0.38, -s * 0.40),
+					Color(col_a.r, col_a.g, col_a.b, 0.46 * a), s * 0.075)
+				draw_arc(c + Vector2(0, s * 0.36), s * 0.34, PI, TAU, 18, Color(1.0, 0.72, 0.62, 0.32 * a), s * 0.035)
+			else:
+				draw_rect(Rect2(c - Vector2(s * 0.36, s * 0.40), Vector2(s * 0.72, s * 0.80)), Color(0.18, 0.035, 0.07, 0.92 * a), true)
+				for k in 5:
+					var x := c.x + (float(k) - 2.0) * s * 0.135
+					draw_line(Vector2(x, c.y - s * 0.36), Vector2(x, c.y + s * 0.36), Color(col_a.r, col_a.g, col_a.b, 0.95 * a), s * 0.072)
+					draw_circle(Vector2(x, c.y - s * 0.33), s * 0.045, Color(1.0, 0.83, 0.72, 0.95 * a))
+				draw_arc(c, s * 0.19, 0, TAU, 18, col_a, s * 0.06)
+				draw_circle(c, s * 0.085, Color(1.0, 0.90, 0.78, a))
+		return
+	if t == 32 or t == 34:
+		# 蓝珊瑚机关 / 门
+		var active2 := bool(info.get("active", false))
+		var open2 := bool(info.get("walkable", false))
+		if t == 32:
+			draw_circle(c + Vector2(0, s * 0.03), s * 0.37, Color(0.025, 0.08, 0.15, 0.78 * a))
+			if active2:
+				draw_circle(c, s * 0.45, Color(col_b.r, col_b.g, col_b.b, 0.24 * a))
+			draw_arc(c, s * 0.34, 0, TAU, 28, Color(col_b.r, col_b.g, col_b.b, (1.0 if active2 else 0.55) * a), s * 0.065)
+			draw_arc(c, s * 0.23, 0, TAU, 24, Color(0.82, 0.94, 1.0, (0.95 if active2 else 0.45) * a), s * 0.045)
+			# 四瓣水花纹
+			for k in 4:
+				var ang3 := float(k) * PI * 0.5 + PI * 0.25
+				draw_line(c, c + Vector2(cos(ang3), sin(ang3)) * s * 0.25,
+					Color(0.56, 0.83, 1.0, (1.0 if active2 else 0.62) * a), s * 0.07)
+			draw_circle(c, s * 0.065, Color(0.9, 0.98, 1.0, a))
+		else:
+			if open2:
+				draw_line(c + Vector2(-s * 0.38, s * 0.43), c + Vector2(-s * 0.38, -s * 0.40),
+					Color(col_b.r, col_b.g, col_b.b, 0.46 * a), s * 0.075)
+				draw_line(c + Vector2(s * 0.38, s * 0.43), c + Vector2(s * 0.38, -s * 0.40),
+					Color(col_b.r, col_b.g, col_b.b, 0.46 * a), s * 0.075)
+				draw_arc(c + Vector2(0, s * 0.36), s * 0.34, PI, TAU, 18, Color(0.64, 0.86, 1.0, 0.32 * a), s * 0.035)
+			else:
+				draw_rect(Rect2(c - Vector2(s * 0.36, s * 0.40), Vector2(s * 0.72, s * 0.80)), Color(0.025, 0.07, 0.16, 0.92 * a), true)
+				for k in 5:
+					var x2 := c.x + (float(k) - 2.0) * s * 0.135
+					draw_line(Vector2(x2, c.y - s * 0.36), Vector2(x2, c.y + s * 0.36), Color(col_b.r, col_b.g, col_b.b, 0.95 * a), s * 0.072)
+					draw_circle(Vector2(x2, c.y - s * 0.33), s * 0.045, Color(0.8, 0.93, 1.0, 0.95 * a))
+				draw_arc(c, s * 0.19, 0, TAU, 18, col_b, s * 0.06)
+				draw_circle(c, s * 0.085, Color(0.9, 0.98, 1.0, a))
+		return
+	if t == 35:
+		# 潮汐机关：高亮当前潮位，上浮=涨潮、下沉=退潮
+		var high := bool(info.get("active", false))
+		var tc := Color(0.46, 0.78, 1.0) if high else Color(1.0, 0.72, 0.41)
+		draw_circle(c, s * 0.43, Color(0.02, 0.05, 0.12, 0.82 * a))
+		draw_arc(c, s * 0.39, 0, TAU, 30, Color(tc.r, tc.g, tc.b, 0.95 * a), s * 0.055)
+		draw_arc(c, s * 0.25, PI * 0.08, PI * 0.92, 16, Color(tc.r, tc.g, tc.b, 0.82 * a), s * 0.05)
+		draw_arc(c + Vector2(0, s * 0.07), s * 0.25, PI * 1.08, PI * 1.92, 16, Color(tc.r, tc.g, tc.b, 0.82 * a), s * 0.05)
+		if high:
+			for k in 3:
+				draw_line(c + Vector2(0, s * 0.10 + k * s * 0.09), c + Vector2(s * 0.22 * (1.0 - k * 0.22), s * 0.10 + k * s * 0.09),
+					Color(0.70, 0.90, 1.0, 0.8 * a), s * 0.035)
+		else:
+			var tri := PackedVector2Array([c + Vector2(-s * 0.16, -s * 0.09), c + Vector2(0, -s * 0.27),
+				c + Vector2(s * 0.16, -s * 0.09)])
+			draw_colored_polygon(tri, Color(tc.r, tc.g, tc.b, 0.9 * a))
+		draw_circle(c + Vector2(s * 0.26, -s * 0.24), s * 0.055, Color(0.95, 0.98, 1.0, 0.9 * a))
+		return
+	if t == 36:
+		# 退潮岩桥：可走=露出黑岩；不可走=被水淹没
+		if bool(info.get("walkable", false)):
+			for k in 3:
+				var off := Vector2((float(k) - 1.0) * s * 0.28, (float(k % 2) - 0.5) * s * 0.12)
+				var pts := _ellipse_points(c + off + Vector2(0, s * 0.05), s * 0.23, s * 0.14)
+				draw_colored_polygon(pts, Color(0.17, 0.10, 0.24, 0.96 * a))
+				pts.append(pts[0])
+				draw_polyline(pts, Color(1.0, 0.66, 0.39, 0.66 * a), s * 0.04, true)
+			draw_line(c + Vector2(-s * 0.34, -s * 0.23), c + Vector2(s * 0.34, -s * 0.23), Color(1.0, 0.76, 0.48, 0.5 * a), s * 0.035)
+		else:
+			draw_rect(Rect2(c - Vector2(s * 0.46, s * 0.46), Vector2(s * 0.92, s * 0.92)), Color(0.04, 0.14, 0.30, 0.58 * a), true)
+			for k in 3:
+				var y := c.y - s * 0.22 + k * s * 0.22
+				var pts2 := PackedVector2Array()
+				for j in 13:
+					pts2.append(Vector2(c.x - s * 0.33 + j * s * 0.055, y + sin(j * 0.85 + k) * s * 0.045))
+				draw_polyline(pts2, Color(0.48, 0.76, 1.0, 0.55 * a), s * 0.035, true)
+		return
+	if t == 37:
+		# 涨潮水道：可走=流动的蓝色水道；不可走=干涸暗槽
+		if bool(info.get("walkable", false)):
+			draw_rect(Rect2(c - Vector2(s * 0.45, s * 0.44), Vector2(s * 0.90, s * 0.88)), Color(0.06, 0.26, 0.48, 0.48 * a), true)
+			for k in 3:
+				var y2 := c.y - s * 0.22 + k * s * 0.22
+				var pts3 := PackedVector2Array()
+				for j in 13:
+					pts3.append(Vector2(c.x - s * 0.33 + j * s * 0.055, y2 + sin(j * 0.8 + k * 1.2) * s * 0.05))
+				draw_polyline(pts3, Color(0.52, 0.86, 1.0, 0.78 * a), s * 0.045, true)
+			var chev := PackedVector2Array([c + Vector2(-s * 0.25, -s * 0.07), c + Vector2(0, -s * 0.27),
+				c + Vector2(s * 0.25, -s * 0.07), c + Vector2(0, -s * 0.15)])
+			draw_colored_polygon(chev, Color(0.86, 0.96, 1.0, 0.68 * a))
+		else:
+			draw_rect(Rect2(c - Vector2(s * 0.45, s * 0.44), Vector2(s * 0.90, s * 0.88)), Color(0.025, 0.02, 0.05, 0.70 * a), true)
+			var crack := PackedVector2Array([c + Vector2(-s * 0.34, -s * 0.18), c + Vector2(-s * 0.10, -s * 0.04),
+				c + Vector2(-s * 0.18, s * 0.10), c + Vector2(s * 0.05, s * 0.24), c + Vector2(s * 0.22, s * 0.14),
+				c + Vector2(s * 0.34, s * 0.28)])
+			draw_polyline(crack, Color(1.0, 0.53, 0.35, 0.55 * a), s * 0.045, true)
+		return
+	if t >= 38 and t <= 40:
+		# 骨碑：铁骨=钢蓝盾；狂潮=赤紫雷；复苏=青绿魂火。范围通过脚下光环示意。
+		var bc := Color(0.52, 0.74, 1.0)
+		var symbol := "iron"
+		if t == 39:
+			bc = Color(1.0, 0.44, 0.68)
+			symbol = "fury"
+		elif t == 40:
+			bc = Color(0.42, 0.94, 0.74)
+			symbol = "revive"
+		draw_circle(c + Vector2(0, s * 0.31), s * 0.40, Color(bc.r, bc.g, bc.b, 0.10 * a))
+		draw_arc(c + Vector2(0, s * 0.31), s * 0.40, 0, TAU, 26, Color(bc.r, bc.g, bc.b, 0.42 * a), s * 0.035)
+		# 碑身：梯形塔碑 + 金边
+		var ob := PackedVector2Array([c + Vector2(-s * 0.16, s * 0.34), c + Vector2(-s * 0.11, -s * 0.26),
+			c + Vector2(0, -s * 0.40), c + Vector2(s * 0.11, -s * 0.26), c + Vector2(s * 0.16, s * 0.34)])
+		draw_colored_polygon(ob, Color(0.08, 0.10, 0.16, 0.96 * a))
+		ob.append(ob[0])
+		draw_polyline(ob, Color(bc.r, bc.g, bc.b, 0.92 * a), s * 0.038, true)
+		draw_rect(Rect2(c + Vector2(-s * 0.23, s * 0.30), Vector2(s * 0.46, s * 0.10)), Color(0.04, 0.05, 0.09, 0.95 * a), true)
+		if symbol == "iron":
+			var sh := PackedVector2Array([c + Vector2(-s * 0.10, -s * 0.20), c + Vector2(s * 0.10, -s * 0.20),
+				c + Vector2(s * 0.11, s * 0.06), c + Vector2(0, s * 0.20), c + Vector2(-s * 0.11, s * 0.06)])
+			draw_colored_polygon(sh, Color(bc.r, bc.g, bc.b, 0.92 * a))
+			draw_line(c + Vector2(-s * 0.05, -s * 0.04), c + Vector2(s * 0.05, -s * 0.04), Color(0.08, 0.12, 0.20, a), s * 0.04)
+		elif symbol == "fury":
+			var bolt := PackedVector2Array([c + Vector2(s * 0.045, -s * 0.26), c + Vector2(-s * 0.13, s * 0.01),
+				c + Vector2(-s * 0.025, s * 0.01), c + Vector2(-s * 0.08, s * 0.25), c + Vector2(s * 0.14, -s * 0.06),
+				c + Vector2(s * 0.025, -s * 0.06)])
+			draw_colored_polygon(bolt, Color(1.0, 0.84, 0.90, a))
+		else:
+			draw_line(c + Vector2(-s * 0.10, s * 0.02), c + Vector2(s * 0.10, s * 0.02), Color(0.84, 1.0, 0.92, a), s * 0.065)
+			draw_line(c + Vector2(0, -s * 0.15), c + Vector2(0, s * 0.18), Color(0.84, 1.0, 0.92, a), s * 0.065)
+			draw_circle(c + Vector2(0, -s * 0.28), s * 0.055, Color(0.80, 1.0, 0.93, a))
 
 
 ## BOSS 脚下的暗影：让它「站」在地面上，和漂浮的杂兵拉开层次。
@@ -832,13 +1020,14 @@ func _draw_boss_marker(rect: Rect2, a: float) -> void:
 
 
 func _draw_wall(rect: Rect2, info: Dictionary, a: float, tint_key: int = 0) -> void:
-	var tex := SpriteLib.tex(String(info.get("sprite", "wall")))
+	var themed := SpriteLib.tex("chapter/ch%d_wall" % _chapter)
+	var tex: Texture2D = themed if themed != null else SpriteLib.tex(String(info.get("sprite", "wall")))
 	if tex != null:
 		# 逐格给确定性的细微色差，避免"同一块礁石贴满整屏"的重复感
 		var h := _cell_hash(tint_key * 7 + 31, tint_key * 13 + 57)
 		# 墙体要明显比地面**暗**，否则整屏混成一片分不清哪里能走。
-		var tint := 0.66 + 0.10 * h
-		draw_texture_rect(tex, rect, false, Color(tint, tint, tint * 1.05, a))
+		var tint := (0.86 + 0.12 * h) if themed != null else (0.66 + 0.10 * h)
+		draw_texture_rect(tex, rect, false, Color(tint, tint, tint * 1.02, a))
 		return
 
 	# 占位：深色砖块 + 上下两道缝

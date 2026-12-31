@@ -33,7 +33,8 @@ var _lbl_floor: Label
 var _lbl_hint: Label
 var _speed_btn: Button
 var _floor_box: Control
-var _sep: ColorRect
+var _sep: Control
+var _logo: TextureRect
 
 var _built_for := Vector2.ZERO
 
@@ -67,6 +68,7 @@ func _rebuild() -> void:
 	_speed_btn = null
 	_floor_box = null
 	_sep = null
+	_logo = null
 	_build()
 
 
@@ -83,22 +85,50 @@ func _build() -> void:
 	var fs_sub: int = maxi(8, int(round(h * FS_SUB)))
 	var fs_floor: int = maxi(11, int(round(h * FS_FLOOR)))
 
-	# ---- 标题（左）
+	# ---- 顶栏半透深海暗玻璃条（锚定顶部空间）
+	var bg_strip := ColorRect.new()
+	bg_strip.color = Color(0.022, 0.068, 0.098, 0.78)
+	bg_strip.position = Vector2.ZERO
+	bg_strip.size = Vector2(w, h)
+	bg_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg_strip)
+
+	# ---- 标题（左）：徽标 + 标题 + 副标题
+	var text_x := pad
+	var logo_path := "res://assets/branding/logo_128.png"
+	if ResourceLoader.exists(logo_path):
+		var logo_sz := h * 0.58
+		_logo = TextureRect.new()
+		_logo.texture = load(logo_path)
+		_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_logo.position = Vector2(pad, (h - logo_sz) * 0.5)
+		_logo.size = Vector2(logo_sz, logo_sz)
+		_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_logo)
+		text_x = pad + logo_sz + h * 0.14
+
 	_lbl_title = UiKit.make_label("深 海 魔 塔", fs_title, MtPalette.ACCENT)
-	_lbl_title.position = Vector2(pad, h * Y_TITLE)
-	_lbl_title.size = Vector2(w * 0.30, h * (1.0 - Y_TITLE))
+	_lbl_title.add_theme_color_override("font_outline_color", Color(0.01, 0.04, 0.06, 0.85))
+	_lbl_title.add_theme_constant_override("outline_size", 4)
+	_lbl_title.position = Vector2(text_x, h * Y_TITLE)
+	_lbl_title.size = Vector2(w * 0.28, h * (1.0 - Y_TITLE))
 	add_child(_lbl_title)
 
-	_lbl_sub = UiKit.make_label("DEEP  SEA  TOWER", fs_sub, MtPalette.DIM)
-	_lbl_sub.position = Vector2(pad + maxf(1.0, h * 0.012), h * Y_SUB)
-	_lbl_sub.size = Vector2(w * 0.26, h * (1.0 - Y_SUB))
+	_lbl_sub = UiKit.make_label("DEEP  SEA  TOWER", fs_sub, Color(MtPalette.DIM.r, MtPalette.DIM.g, MtPalette.DIM.b, 0.85))
+	_lbl_sub.position = Vector2(text_x + maxf(1.0, h * 0.012), h * Y_SUB)
+	_lbl_sub.size = Vector2(w * 0.24, h * (1.0 - Y_SUB))
 	add_child(_lbl_sub)
 
-	# ---- 楼层胶囊（水平居中）
+	# ---- 楼层胶囊（水平居中，深海玻璃徽章 + 两侧海光菱点）
 	var box_h: float = h * FLOOR_BOX_HR
 	var box_w: float = w * FLOOR_BOX_WR
-	_floor_box = UiKit.make_panel(Vector2(box_w, box_h),
-		MtPalette.PANEL, MtPalette.BORDER, int(round(box_h * 0.5)))
+	var box_r: int = int(round(box_h * 0.5))
+	_floor_box = Panel.new()
+	_floor_box.add_theme_stylebox_override("panel",
+		UiKit.glass_style(Color(0.032, 0.098, 0.135, 0.94),
+			Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.52), 1, box_r, 8))
+	_floor_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_floor_box.anchor_left = 0.5
 	_floor_box.anchor_right = 0.5
 	_floor_box.offset_left = -box_w * 0.5
@@ -107,57 +137,68 @@ func _build() -> void:
 	_floor_box.offset_bottom = _floor_box.offset_top + box_h
 	add_child(_floor_box)
 
-	_lbl_floor = UiKit.make_label("1-1", fs_floor, MtPalette.TEXT)
+	var dot_fs := maxi(7, int(round(h * 0.10)))
+	for side_l in [true, false]:
+		var dot := UiKit.make_label("◆", dot_fs, Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.65))
+		dot.size = Vector2(box_h * 0.45, box_h)
+		dot.position = Vector2(box_h * 0.22 if side_l else box_w - box_h * 0.67, 0.0)
+		dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_floor_box.add_child(dot)
+
+	_lbl_floor = UiKit.make_label("1-1", fs_floor, Color(0.94, 0.99, 1.0))
 	_lbl_floor.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_lbl_floor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lbl_floor.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_floor_box.add_child(_lbl_floor)
 
-	# ---- 操作提示（右）
-	# 操作提示是玩家开局唯一会读的说明：字号比装饰性副标题大一级，颜色更亮，
-	# 并允许三行；内容区分左键查看、右键寻路/自动战斗/合成、倍速与书页操作。
-	var fs_hint: int = maxi(12, int(round(h * 0.158)))
-	_lbl_hint = UiKit.make_label("", fs_hint, Color(MtPalette.TEXT.r, MtPalette.TEXT.g, MtPalette.TEXT.b, 0.82))
-	_lbl_hint.anchor_left = 1.0
-	_lbl_hint.anchor_right = 1.0
-	_lbl_hint.offset_left = -(pad + w * 0.30)
-	_lbl_hint.offset_right = -pad
-	_lbl_hint.offset_top = h * 0.12
-	_lbl_hint.offset_bottom = h * 0.93
+	# ---- 操作提示（右，嵌入柔和半透卡条，贴合三行文案宽度）
+	var fs_hint: int = maxi(12, int(round(h * 0.152)))
+	var hint_w := w * 0.228
+	var hint_bg := Panel.new()
+	hint_bg.add_theme_stylebox_override("panel",
+		UiKit.well_style(Color(0.024, 0.072, 0.104, 0.56),
+			Color(MtPalette.BORDER.r, MtPalette.BORDER.g, MtPalette.BORDER.b, 0.30), 8))
+	hint_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_bg.anchor_left = 1.0
+	hint_bg.anchor_right = 1.0
+	hint_bg.offset_left = -(pad + hint_w)
+	hint_bg.offset_right = -pad
+	hint_bg.offset_top = h * 0.10
+	hint_bg.offset_bottom = h * 0.90
+	add_child(hint_bg)
+
+	_lbl_hint = UiKit.make_label("", fs_hint, Color(MtPalette.TEXT.r, MtPalette.TEXT.g, MtPalette.TEXT.b, 0.84))
+	_lbl_hint.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_lbl_hint.offset_left = 10.0
+	_lbl_hint.offset_right = -12.0
 	_lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_lbl_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_lbl_hint.add_theme_constant_override("line_spacing", maxi(1, int(round(h * 0.025))))
-	add_child(_lbl_hint)
-	set_hint("移动  WASD/方向键 · 交互  Enter · 左键  查看怪物/道具详情\n右键  空地寻路 / 怪物自动战斗 / 道具合成升阶\nT  战斗倍速 · R  旋转书页 · B  整理书页")
+	_lbl_hint.add_theme_constant_override("line_spacing", maxi(1, int(round(h * 0.022))))
+	hint_bg.add_child(_lbl_hint)
+	set_hint("移动  WASD/方向键 · 交互  Enter · 左键  查看怪物/道具详情\n右键  空地寻路 / 怪物自动战斗 / 道具合成升阶\nT  战斗倍速 · R  旋转书页/道具 · B  整理书页")
 
-	# 战斗倍速按钮：常驻顶栏，点击循环 1×→2×→3×；T 键等效。
-	var btn_h: float = maxf(26.0, h * 0.42)
-	var btn_w: float = maxf(118.0, h * 1.72)
-	_speed_btn = UiKit.make_button("战斗 ×1", Vector2(btn_w, btn_h), maxi(12, int(round(h * 0.155))))
+	# 战斗倍速按钮：与楼层胶囊等高圆角风格统一，点击循环 1×→2×→3×；T 键等效。
+	var btn_h: float = box_h * 0.84
+	var btn_w: float = maxf(122.0, h * 1.68)
+	_speed_btn = UiKit.make_button("战斗 ×1", Vector2(btn_w, btn_h), maxi(12, int(round(h * 0.165))))
 	_speed_btn.focus_mode = Control.FOCUS_NONE
 	_speed_btn.mouse_filter = Control.MOUSE_FILTER_STOP
 	_speed_btn.anchor_left = 0.5
 	_speed_btn.anchor_right = 0.5
-	_speed_btn.offset_left = box_w * 0.5 + 22.0
+	_speed_btn.offset_left = box_w * 0.5 + 16.0
 	_speed_btn.offset_right = _speed_btn.offset_left + btn_w
 	_speed_btn.offset_top = (h - btn_h) * 0.5
 	_speed_btn.offset_bottom = _speed_btn.offset_top + btn_h
 	_speed_btn.tooltip_text = "切换战斗倍速（T）"
 	_speed_btn.pressed.connect(func() -> void: speed_cycle_requested.emit())
+	_apply_speed_btn_style(false, btn_h)
 	add_child(_speed_btn)
 
-	# ---- 底部分隔线（通栏）
-	_sep = ColorRect.new()
-	_sep.color = Color(MtPalette.BORDER.r, MtPalette.BORDER.g, MtPalette.BORDER.b, 0.55)
-	_sep.anchor_left = 0.0
-	_sep.anchor_right = 1.0
-	_sep.anchor_top = 1.0
-	_sep.anchor_bottom = 1.0
-	_sep.offset_left = pad
-	_sep.offset_right = -pad
-	_sep.offset_top = -maxf(1.0, h * 0.012)
-	_sep.offset_bottom = 0.0
-	_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# ---- 底部分隔线（渐变消隐通栏海光线）
+	_sep = UiKit.make_soft_divider(w - pad * 2.0,
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.45), true)
+	_sep.position = Vector2(pad, h - 2.0)
 	add_child(_sep)
 
 
@@ -176,9 +217,24 @@ func set_hint(text: String) -> void:
 		_lbl_hint.text = text
 
 
+func _apply_speed_btn_style(boosted: bool, btn_h: float) -> void:
+	if _speed_btn == null:
+		return
+	var r := int(round(btn_h * 0.5))
+	var bg := Color(0.18, 0.14, 0.05, 0.92) if boosted else Color(0.052, 0.145, 0.188, 0.90)
+	var bd := Color(MtPalette.GOLD.r, MtPalette.GOLD.g, MtPalette.GOLD.b, 0.78) if boosted \
+		else Color(MtPalette.BORDER.r, MtPalette.BORDER.g, MtPalette.BORDER.b, 0.72)
+	var bg_h := Color(0.24, 0.19, 0.07, 0.96) if boosted else Color(0.088, 0.235, 0.290, 0.96)
+	var bd_h := MtPalette.GOLD if boosted else MtPalette.ACCENT
+	_speed_btn.add_theme_stylebox_override("normal", UiKit.pill_style(bg, bd, r, 1))
+	_speed_btn.add_theme_stylebox_override("hover", UiKit.pill_style(bg_h, bd_h, r, 1))
+	_speed_btn.add_theme_stylebox_override("pressed", UiKit.pill_style(bg, bd_h, r, 1))
+
+
 func set_combat_speed_text(text: String, boosted: bool) -> void:
 	if _speed_btn == null:
 		return
 	_speed_btn.text = text
 	_speed_btn.add_theme_color_override("font_color", MtPalette.GOLD if boosted else MtPalette.TEXT)
 	_speed_btn.add_theme_color_override("font_hover_color", MtPalette.GOLD if boosted else MtPalette.ACCENT)
+	_apply_speed_btn_style(boosted, maxf(24.0, _speed_btn.size.y))

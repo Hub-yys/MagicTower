@@ -53,6 +53,7 @@ var _detail_name: Label = null
 var _detail_desc: Label = null
 var _detail_cost: Label = null
 var _gold_label: Label = null
+var _gold_now := 0
 var _refresh_btn: Button = null
 var _hint: Label = null
 var _toast: Label = null
@@ -63,6 +64,7 @@ var _built_for := Vector2.ZERO
 var _card_icon: Array = []
 var _card_name: Array = []
 var _card_cost: Array = []
+var _card_cost_bg: Array = []
 
 
 func _ready() -> void:
@@ -105,6 +107,7 @@ func _rebuild() -> void:
 	_card_icon.clear()
 	_card_name.clear()
 	_card_cost.clear()
+	_card_cost_bg.clear()
 	_build()
 	if _open:
 		_fill_cards()
@@ -124,40 +127,76 @@ func _build() -> void:
 	_panel_w = minf(PANEL_W * _s, vp.x * 0.94)
 	_panel_h = minf(PANEL_H * _s, vp.y * 0.92)
 
-	_scrim = UiKit.make_scrim(vp)
+	_scrim = UiKit.make_scrim(vp, 0.74)
 	_scrim.visible = false
 	add_child(_scrim)
 
-	_panel = Panel.new()
+	var pad: float = PAD * _s
+	var head_line_y := pad * 0.55 + HEAD_H * _s * 0.78
+
+	_panel = UiKit.make_glass_panel(Vector2(_panel_w, _panel_h),
+		Color(0.038, 0.108, 0.148, 0.96),
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.55),
+		int(16.0 * _s), head_line_y, MtPalette.ACCENT, 26, true)
 	_panel.size = Vector2(_panel_w, _panel_h)
 	_panel.position = Vector2((vp.x - _panel_w) * 0.5, (vp.y - _panel_h) * 0.5)
-	_panel.add_theme_stylebox_override("panel",
-		UiKit.panel_style(MtPalette.PANEL, MtPalette.BORDER, 2, int(14.0 * _s)))
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_panel)
 
-	var pad: float = PAD * _s
+	# ---- 标题行（左侧饰条 + 标题 + 副标题 + 右侧金币徽章）
+	var tbar := ColorRect.new()
+	tbar.color = MtPalette.ACCENT
+	tbar.position = Vector2(pad, pad * 0.55 + 6.0 * _s)
+	tbar.size = Vector2(4.0 * _s, 30.0 * _s)
+	tbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(tbar)
 
-	# ---- 标题行
 	var title := UiKit.make_label("深海商店", UiKit.fs(30, _s), MtPalette.ACCENT)
-	title.position = Vector2(pad, pad * 0.55)
+	title.add_theme_color_override("font_outline_color", Color(0.01, 0.04, 0.06, 0.85))
+	title.add_theme_constant_override("outline_size", 4)
+	title.position = Vector2(pad + 14.0 * _s, pad * 0.55)
 	title.size = Vector2(340.0 * _s, 42.0 * _s)
 	_panel.add_child(title)
 
 	var sub := UiKit.make_label("用金币换取潜得更深的资本", UiKit.fs(14, _s), MtPalette.DIM)
-	sub.position = Vector2(pad + 2.0 * _s, pad * 0.55 + 36.0 * _s)
+	sub.position = Vector2(pad + 14.0 * _s, pad * 0.55 + 37.0 * _s)
 	sub.size = Vector2(440.0 * _s, 22.0 * _s)
 	_panel.add_child(sub)
+
+	var gold_pill_w := 210.0 * _s
+	var gold_pill_h := 44.0 * _s
+	var gold_pill := Panel.new()
+	gold_pill.position = Vector2(_panel_w - pad - gold_pill_w, pad * 0.55 + 6.0 * _s)
+	gold_pill.size = Vector2(gold_pill_w, gold_pill_h)
+	gold_pill.add_theme_stylebox_override("panel",
+		UiKit.pill_style(Color(0.14, 0.12, 0.05, 0.82),
+			Color(MtPalette.GOLD.r, MtPalette.GOLD.g, MtPalette.GOLD.b, 0.58),
+			int(round(gold_pill_h * 0.5)), 1))
+	gold_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(gold_pill)
+
+	var coin_tex: Texture2D = SpriteLib.tex("gold")
+	if coin_tex != null:
+		var coin_sz := gold_pill_h * 0.64
+		var coin := TextureRect.new()
+		coin.texture = coin_tex
+		coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		coin.position = Vector2(14.0 * _s, (gold_pill_h - coin_sz) * 0.5)
+		coin.size = Vector2(coin_sz, coin_sz)
+		coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gold_pill.add_child(coin)
 
 	_gold_label = UiKit.make_label("金币 0", UiKit.fs(20, _s), MtPalette.GOLD)
 	_gold_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_gold_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_gold_label.position = Vector2(_panel_w - pad - 240.0 * _s, pad * 0.55 + 6.0 * _s)
-	_gold_label.size = Vector2(240.0 * _s, 36.0 * _s)
-	_panel.add_child(_gold_label)
+	_gold_label.position = Vector2(44.0 * _s, 0.0)
+	_gold_label.size = Vector2(gold_pill_w - 60.0 * _s, gold_pill_h)
+	gold_pill.add_child(_gold_label)
 
-	var sep_top := UiKit.make_separator(_panel_w - pad * 2.0)
-	sep_top.position = Vector2(pad, pad * 0.55 + HEAD_H * _s * 0.76)
+	var sep_top := UiKit.make_soft_divider(_panel_w - pad * 2.0,
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.45), true)
+	sep_top.position = Vector2(pad, head_line_y)
 	_panel.add_child(sep_top)
 
 	# ---- 5×2 卡片网格
@@ -171,46 +210,54 @@ func _build() -> void:
 	_build_cards()
 
 	# ---- 详情条（悬停/选中显示商品效果）
-	var detail_y: float = _grid.position.y + _grid.size.y + 10.0 * _s
+	var detail_y: float = _grid.position.y + _grid.size.y + 12.0 * _s
 	_detail_bg = Panel.new()
 	_detail_bg.position = Vector2(pad, detail_y)
 	_detail_bg.size = Vector2(_panel_w - pad * 2.0, DETAIL_H * _s - 10.0 * _s)
 	_detail_bg.add_theme_stylebox_override("panel",
-		UiKit.panel_style(Color(0.05, 0.14, 0.18, 0.92), MtPalette.BORDER, 1, 8))
+		UiKit.well_style(Color(0.026, 0.082, 0.114, 0.94),
+			Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.34), int(10.0 * _s)))
 	_detail_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.add_child(_detail_bg)
 
+	var dbar := ColorRect.new()
+	dbar.color = MtPalette.ACCENT
+	dbar.position = Vector2(10.0 * _s, 12.0 * _s)
+	dbar.size = Vector2(3.5 * _s, _detail_bg.size.y - 24.0 * _s)
+	dbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_bg.add_child(dbar)
+
 	_detail_name = UiKit.make_label("把鼠标放到商品上查看效果", UiKit.fs(18, _s), MtPalette.ACCENT)
-	_detail_name.position = Vector2(16.0 * _s, 9.0 * _s)
-	_detail_name.size = Vector2(500.0 * _s, 26.0 * _s)
+	_detail_name.position = Vector2(24.0 * _s, 8.0 * _s)
+	_detail_name.size = Vector2(520.0 * _s, 26.0 * _s)
 	_detail_bg.add_child(_detail_name)
 
-	_detail_desc = UiKit.make_label("", UiKit.fs(15, _s), MtPalette.TEXT)
-	_detail_desc.position = Vector2(16.0 * _s, 38.0 * _s)
+	_detail_desc = UiKit.make_label("", UiKit.fs(15, _s), Color(MtPalette.TEXT.r, MtPalette.TEXT.g, MtPalette.TEXT.b, 0.90))
+	_detail_desc.position = Vector2(24.0 * _s, 36.0 * _s)
 	_detail_desc.size = Vector2(_detail_bg.size.x - 300.0 * _s, 24.0 * _s)
 	_detail_bg.add_child(_detail_desc)
 
-	_detail_cost = UiKit.make_label("", UiKit.fs(20, _s), MtPalette.GOLD)
+	_detail_cost = UiKit.make_label("", UiKit.fs(22, _s), MtPalette.GOLD)
 	_detail_cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_detail_cost.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_detail_cost.position = Vector2(_detail_bg.size.x - 260.0 * _s, 10.0 * _s)
-	_detail_cost.size = Vector2(244.0 * _s, 40.0 * _s)
+	_detail_cost.position = Vector2(_detail_bg.size.x - 240.0 * _s, 10.0 * _s)
+	_detail_cost.size = Vector2(220.0 * _s, _detail_bg.size.y - 20.0 * _s)
 	_detail_bg.add_child(_detail_cost)
 
 	# ---- 底部：刷新按钮 + 操作提示
 	var foot_y: float = _panel_h - FOOT_H * _s
-	var ref_w: float = 180.0 * _s
-	_refresh_btn = UiKit.make_button("刷新 (R)", Vector2(ref_w, 42.0 * _s), UiKit.fs(17, _s))
+	var ref_w: float = 200.0 * _s
+	_refresh_btn = UiKit.make_button("刷新 (R)", Vector2(ref_w, 44.0 * _s), UiKit.fs(17, _s))
 	_refresh_btn.position = Vector2(pad, foot_y)
 	_refresh_btn.focus_mode = Control.FOCUS_NONE
 	_refresh_btn.pressed.connect(_on_refresh_pressed)
 	_panel.add_child(_refresh_btn)
 
 	_hint = UiKit.make_label(
-		"左键购买    方向键/WASD 选择    Enter 购买    R 刷新    Esc 离开",
-		UiKit.fs(14, _s), MtPalette.DIM)
-	_hint.position = Vector2(pad + ref_w + 20.0 * _s, foot_y + 11.0 * _s)
-	_hint.size = Vector2(_panel_w - pad * 2.0 - ref_w - 20.0 * _s, 24.0 * _s)
+		"左键购买  ·  方向键/WASD 选择  ·  Enter 购买  ·  R 刷新  ·  Esc 离开",
+		UiKit.fs(14, _s), Color(MtPalette.DIM.r, MtPalette.DIM.g, MtPalette.DIM.b, 0.88))
+	_hint.position = Vector2(pad + ref_w + 22.0 * _s, foot_y + 11.0 * _s)
+	_hint.size = Vector2(_panel_w - pad * 2.0 - ref_w - 22.0 * _s, 24.0 * _s)
 	_panel.add_child(_hint)
 
 	# ---- 面板内飘字
@@ -257,11 +304,13 @@ func _build_cards() -> void:
 	_card_icon.clear()
 	_card_name.clear()
 	_card_cost.clear()
+	_card_cost_bg.clear()
 
 	var gap: float = CARD_GAP * _s
 	var cw: float = (_grid.size.x - gap * float(COLS - 1)) / float(COLS)
 	var ch: float = (_grid.size.y - gap * float(ROWS - 1)) / float(ROWS)
-	var icon_size: float = minf(cw * 0.60, ch * 0.50)
+	var well_sz: float = minf(cw * 0.62, ch * 0.50)
+	var icon_size: float = well_sz * 0.78
 
 	for i in range(COLS * ROWS):
 		var col: int = i % COLS
@@ -271,38 +320,61 @@ func _build_cards() -> void:
 		card.size = Vector2(cw, ch)
 		card.position = Vector2(float(col) * (cw + gap), float(row) * (ch + gap))
 		card.add_theme_stylebox_override("panel",
-			UiKit.panel_style(MtPalette.PANEL_2, MtPalette.BORDER, 1, int(10.0 * _s)))
+			UiKit.glass_style(MtPalette.PANEL_CARD, MtPalette.BORDER_SOFT, 1, int(12.0 * _s), 6))
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		card.mouse_entered.connect(_on_card_hover.bind(i))
 		card.gui_input.connect(_on_card_input.bind(i))
 		_grid.add_child(card)
 		_cards.append(card)
 
-		# 图标（正方形，卡片上部居中）
+		# 图标托槽（深色凹槽，让图标细节清晰浮现）
+		var well := Panel.new()
+		well.size = Vector2(well_sz, well_sz)
+		well.position = Vector2((cw - well_sz) * 0.5, ch * 0.08)
+		well.add_theme_stylebox_override("panel",
+			UiKit.well_style(MtPalette.PANEL_WELL,
+				Color(MtPalette.BORDER.r, MtPalette.BORDER.g, MtPalette.BORDER.b, 0.34), int(12.0 * _s)))
+		well.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(well)
+
 		var icon := TextureRect.new()
 		icon.texture = null
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.size = Vector2(icon_size, icon_size)
-		icon.position = Vector2((cw - icon_size) * 0.5, ch * 0.09)
+		icon.position = Vector2((well_sz - icon_size) * 0.5, (well_sz - icon_size) * 0.5)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(icon)
+		well.add_child(icon)
 		_card_icon.append(icon)
 
 		# 名称
 		var nm := UiKit.make_label("", UiKit.fs(17, _s), MtPalette.TEXT)
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		nm.size = Vector2(cw - 8.0 * _s, 24.0 * _s)
-		nm.position = Vector2(4.0 * _s, icon.position.y + icon_size + 5.0 * _s)
+		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		nm.size = Vector2(cw - 12.0 * _s, 26.0 * _s)
+		nm.position = Vector2(6.0 * _s, well.position.y + well_sz + 8.0 * _s)
 		card.add_child(nm)
 		_card_name.append(nm)
 
-		# 价格
-		var cs := UiKit.make_label("", UiKit.fs(17, _s), MtPalette.GOLD)
+		# 价格胶囊
+		var pill_w := cw * 0.62
+		var pill_h := 28.0 * _s
+		var cbg := Panel.new()
+		cbg.size = Vector2(pill_w, pill_h)
+		cbg.position = Vector2((cw - pill_w) * 0.5, ch - pill_h - 12.0 * _s)
+		cbg.add_theme_stylebox_override("panel",
+			UiKit.pill_style(Color(0.12, 0.11, 0.04, 0.65),
+				Color(MtPalette.GOLD.r, MtPalette.GOLD.g, MtPalette.GOLD.b, 0.42),
+				int(round(pill_h * 0.5)), 1))
+		cbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(cbg)
+		_card_cost_bg.append(cbg)
+
+		var cs := UiKit.make_label("", UiKit.fs(16, _s), MtPalette.GOLD)
+		cs.set_anchors_preset(Control.PRESET_FULL_RECT)
 		cs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cs.size = Vector2(cw - 8.0 * _s, 24.0 * _s)
-		cs.position = Vector2(4.0 * _s, nm.position.y + nm.size.y + 1.0 * _s)
-		card.add_child(cs)
+		cs.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cbg.add_child(cs)
 		_card_cost.append(cs)
 
 
@@ -397,8 +469,32 @@ func _fill_cards() -> void:
 
 
 func refresh_stats(stats: Dictionary) -> void:
+	_gold_now = int(stats.get("gold", 0))
 	if _gold_label != null:
-		_gold_label.text = "金币 %d" % int(stats.get("gold", 0))
+		_gold_label.text = "金币 %d" % _gold_now
+	_refresh_price_tints()
+
+
+func _refresh_price_tints() -> void:
+	for i in range(_cards.size()):
+		if i >= _items.size() or i >= _card_cost.size():
+			continue
+		var cost := int((_items[i] as Dictionary).get("cost", 0))
+		var cs: Label = _card_cost[i]
+		var affordable := _gold_now >= cost
+		cs.add_theme_color_override("font_color",
+			MtPalette.GOLD if affordable else Color(0.86, 0.52, 0.44, 0.88))
+		if i < _card_cost_bg.size():
+			var cbg: Panel = _card_cost_bg[i]
+			var r := int(round(cbg.size.y * 0.5))
+			if affordable:
+				cbg.add_theme_stylebox_override("panel",
+					UiKit.pill_style(Color(0.13, 0.12, 0.04, 0.72),
+						Color(MtPalette.GOLD.r, MtPalette.GOLD.g, MtPalette.GOLD.b, 0.48), r, 1))
+			else:
+				cbg.add_theme_stylebox_override("panel",
+					UiKit.pill_style(Color(0.14, 0.06, 0.07, 0.52),
+						Color(0.65, 0.34, 0.34, 0.36), r, 1))
 
 
 func _refresh_gold() -> void:
@@ -434,11 +530,13 @@ func _update_selection_visual() -> void:
 		var card: Panel = _cards[i]
 		var has_item: bool = i < _items.size()
 		if i == _selected and has_item:
-			card.add_theme_stylebox_override("panel",
-				UiKit.panel_style(Color(0.10, 0.27, 0.32), MtPalette.ACCENT, 2, int(10.0 * _s)))
+			var sel_sb := UiKit.glass_style(Color(0.092, 0.268, 0.326, 0.98),
+				MtPalette.ACCENT, 2, int(12.0 * _s), 12)
+			sel_sb.border_width_top = 3
+			card.add_theme_stylebox_override("panel", sel_sb)
 		else:
 			card.add_theme_stylebox_override("panel",
-				UiKit.panel_style(MtPalette.PANEL_2, MtPalette.BORDER, 1, int(10.0 * _s)))
+				UiKit.glass_style(MtPalette.PANEL_CARD, MtPalette.BORDER_SOFT, 1, int(12.0 * _s), 6))
 	if _detail_name == null:
 		return
 	if _selected >= 0 and _selected < _items.size():

@@ -22,6 +22,7 @@ const AttackCursor = preload("res://scripts/ui/attack_cursor.gd")
 const AudioManager = preload("res://scripts/core/audio_manager.gd")
 const WindowGeometry = preload("res://scripts/core/window_geometry.gd")
 const I18n = preload("res://scripts/core/i18n.gd")
+const Arena2DScript = preload("res://scripts/combat/arena_2d.gd")
 
 # ---------------------------------------------------------------- 布局比例（契约 §1）
 #
@@ -150,6 +151,15 @@ var _log: Object = null
 @onready var _topbar: Control = $TopBar
 ## 右键落点标记（场景里挂在 Board 之后、FxLayer 之前）。英雄联盟式：贴地箭头 + 光环，无文字。
 @onready var _marker: Node2D = get_node_or_null("ClickMarker")
+
+# ---------------------------------------------------------------- 2.0 即时动作战场
+var _realtime_mode: bool = true
+var _arena_host: SubViewportContainer = null
+var _arena_vp: SubViewport = null
+var _arena: Node2D = null
+var _arena_lmb_down: bool = false
+var _book_collapsed: bool = false
+var _book_toggle_btn: Button = null
 
 # ---------------------------------------------------------------- 运行状态
 var _api: Object = null
@@ -310,6 +320,9 @@ func _ready() -> void:
 	# 日志面板已从场景树移除（task-13），改由 LogBridge 把 C++ 回执打成飘字。
 	# 必须在 _setup_layout() 之前建好：_boot() 里第一件事就是 _log.replace_all()。
 	_log = LogBridge.new(self)
+	_realtime_mode = (OS.get_environment("MT_LEGACY_BOARD") != "1")
+	if _realtime_mode:
+		_init_realtime_arena()
 	_setup_layout()
 	# 窗口尺寸/视口变化时重排 —— 布局全部由比例算出，缩放到任意分辨率都该跟着走。
 	# 第一次回调会拿到和 _ready() 相同的尺寸，apply_rect() 内部有 is_equal_approx
@@ -349,6 +362,8 @@ func _apply_combat_speed_ui() -> void:
 func _cycle_combat_speed() -> void:
 	_combat_speed_index = (_combat_speed_index + 1) % COMBAT_SPEEDS.size()
 	_apply_combat_speed_ui()
+	if _arena != null and _arena.has_method("set_combat_speed_mult"):
+		_arena.call("set_combat_speed_mult", combat_speed())
 	if _fx != null and _fx.has_method("notice"):
 		var vp := get_viewport_rect().size
 		_fx.notice("战斗速度 ×%d" % int(combat_speed()), Vector2(vp.x * 0.5, vp.y * 0.09),
@@ -391,9 +406,27 @@ func _set_title_screen(on: bool) -> void:
 	if _title_screen == on:
 		return
 	_title_screen = on
-	for n in [_board, _map_frame, _water, _topbar, _hero, _monster, _book, _fx]:
+	for n in [_map_frame, _topbar, _hero, _monster, _fx]:
 		if n != null:
 			n.visible = not on
+	if _realtime_mode:
+		if _board != null:
+			_board.visible = false
+		if _water != null:
+			_water.visible = false
+		if _arena_host != null:
+			_arena_host.visible = not on
+		if _book != null:
+			_book.visible = (not on) and (not _book_collapsed)
+		if _book_toggle_btn != null:
+			_book_toggle_btn.visible = not on
+	else:
+		if _board != null:
+			_board.visible = not on
+		if _water != null:
+			_water.visible = not on
+		if _book != null:
+			_book.visible = not on
 	if _marker != null and on:
 		_marker.visible = false
 	if on:
@@ -429,7 +462,15 @@ func _boot() -> void:
 	_error_screen.hide_error()
 	_running = true
 
+	_apply_chapter_visual()
 	_board.bind(_api)
+	if _realtime_mode and _arena != null:
+		_board.visible = false
+		if _water != null:
+			_water.visible = false
+		_arena.call("bind", _api)
+		_arena.call("set_combat_speed_mult", combat_speed())
+		_arena.call("set_combat_paused", _title_screen)
 	_last_stats = _api.get_stats()
 	_last_level = int(_last_stats.get("level", 1))
 
@@ -449,11 +490,13 @@ func _boot() -> void:
 			_book.call("close")
 
 	_topbar.set_level_label(String(_last_stats.get("level_label", "1-1")))
-	# 提示必须与实际语义一致：左键查看（怪物/道具详情），右键负责世界里的
-	# 寻路/自动战斗以及书页里的合成升阶；T 切换倍速，B 整理书页。
-	_topbar.set_hint("移动  WASD/方向键 · 交互  Enter · 左键  查看怪物/道具详情\n"
-		+ "右键  空地寻路 / 怪物自动战斗 / 道具合成升阶\n"
-		+ "T  战斗倍速 · R  旋转书页 · B  整理书页")
+	if _realtime_mode:
+		_topbar.set_hint("自由移动  WASD/方向键 · 鲸尾冲刺  Space/Shift · 按住左键  自动索敌攻击\n"
+			+ "交互  E · 自动开火开关  F · 旋转书页/道具  R · 收起/展开书页  Tab/B · 战斗倍速  T")
+	else:
+		_topbar.set_hint("移动  WASD/方向键 · 交互  Enter · 左键  查看怪物/道具详情\n"
+			+ "右键  空地寻路 / 怪物自动战斗 / 道具合成升阶\n"
+			+ "T  战斗倍速 · R  旋转书页 · B  整理书页")
 	_apply_combat_speed_ui()
 	_topbar.visible = not _title_screen
 
@@ -573,36 +616,76 @@ func _setup_layout() -> void:
 	HERO_H = COL_H * R_HERO_SPLIT
 	MON_H = COL_H - HERO_H - col_gap
 
-	BOARD_ORIGIN = Vector2(mid_x + pad, COL_TOP + (COL_H - BOARD_PX) * 0.5)
+	if _realtime_mode:
+		# 2.0 宽屏动作战斗布局：左栏紧凑信息 + 中央超大自由移动视口 + 右栏可折叠书页
+		var rt_left_w: float = clampf(vp.x * 0.142, 230.0, 360.0)
+		var rt_right_w: float = 0.0 if _book_collapsed else clampf(vp.x * 0.228, 390.0, 560.0)
+		LEFT_X = margin_l
+		var rt_mid_x: float = LEFT_X + rt_left_w + gap
+		var rt_mid_w: float = vp.x - margin_l - margin_r - rt_left_w - rt_right_w - gap * (1.0 if _book_collapsed else 2.0)
+		rt_mid_w = maxf(480.0, rt_mid_w)
+		RIGHT_X = vp.x - margin_r - rt_right_w
 
-	# ---- 应用到节点
-	if _map_frame != null:
-		_map_frame.position = BOARD_ORIGIN - Vector2(pad, pad)
-		_map_frame.size = Vector2(BOARD_PX + pad * 2.0, BOARD_PX + pad * 2.0)
+		var frame_pad: float = clampf(vp.x * 0.0045, 6.0, 12.0)
+		var arena_pos := Vector2(rt_mid_x + frame_pad, COL_TOP + frame_pad)
+		var arena_size := Vector2(maxf(320.0, rt_mid_w - frame_pad * 2.0), maxf(240.0, COL_H - frame_pad * 2.0))
+		BOARD_ORIGIN = arena_pos
+		BOARD_PX = arena_size.y
 
-	_board.position = BOARD_ORIGIN
-	_board.set_tile_size(tile)
-	_board.set_view_scale(s)
-	if _water != null:
-		_water.position = BOARD_ORIGIN
-		_water.set_board_size(Vector2(BOARD_PX, BOARD_PX))
+		if _map_frame != null:
+			_map_frame.position = Vector2(rt_mid_x, COL_TOP)
+			_map_frame.size = Vector2(rt_mid_w, COL_H)
+		if _arena_host != null:
+			_arena_host.position = arena_pos
+			_arena_host.size = arena_size
+		if _hero != null:
+			_hero.apply_rect(Vector2(LEFT_X, COL_TOP), Vector2(rt_left_w, HERO_H))
+		if _monster != null:
+			_monster.apply_rect(Vector2(LEFT_X, COL_TOP + HERO_H + col_gap), Vector2(rt_left_w, MON_H))
+		if _book != null:
+			_book.visible = (not _title_screen) and (not _book_collapsed)
+			if not _book_collapsed:
+				_book.apply_rect(Vector2(RIGHT_X, COL_TOP), Vector2(rt_right_w, COL_H))
+		if _book_toggle_btn != null:
+			var btn_w: float = 124.0
+			var btn_h: float = 34.0
+			var bx: float = rt_mid_x + rt_mid_w - btn_w - 16.0
+			_book_toggle_btn.position = Vector2(bx, COL_TOP + 14.0)
+			_book_toggle_btn.size = Vector2(btn_w, btn_h)
+			_book_toggle_btn.text = "展开书页 [Tab]" if _book_collapsed else "收起书页 [Tab]"
+			_book_toggle_btn.visible = not _title_screen
 
-	# ⚠️ 必须走 apply_rect() 而不是直接写 position/size。
-	# 面板的 _ready() 会按 .tscn 的旧像素尺寸先建一次子节点树，直接赋 size
-	# 不会触发重建，旧布局就留在原地（栏底 97.78% 的另一半原因）。
-	if _hero != null:
-		_hero.apply_rect(Vector2(LEFT_X, COL_TOP), Vector2(left_w, HERO_H))
-	if _monster != null:
-		_monster.apply_rect(Vector2(LEFT_X, COL_TOP + HERO_H + col_gap),
-			Vector2(left_w, MON_H))
-	# 书页：整列常驻（位置是全局画布坐标，它挂在 Main 下而不是 Overlays 里）
-	if _book != null:
-		_book.apply_rect(Vector2(RIGHT_X, COL_TOP), Vector2(right_w, COL_H))
+		LOG_X = RIGHT_X
+		LOG_Y = COL_TOP
+		LOG_W = rt_right_w
+		LOG_H = COL_H
+	else:
+		BOARD_ORIGIN = Vector2(mid_x + pad, COL_TOP + (COL_H - BOARD_PX) * 0.5)
 
-	LOG_X = RIGHT_X
-	LOG_Y = COL_TOP
-	LOG_W = right_w
-	LOG_H = COL_H
+		# ---- 应用到节点
+		if _map_frame != null:
+			_map_frame.position = BOARD_ORIGIN - Vector2(pad, pad)
+			_map_frame.size = Vector2(BOARD_PX + pad * 2.0, BOARD_PX + pad * 2.0)
+
+		_board.position = BOARD_ORIGIN
+		_board.set_tile_size(tile)
+		_board.set_view_scale(s)
+		if _water != null:
+			_water.position = BOARD_ORIGIN
+			_water.set_board_size(Vector2(BOARD_PX, BOARD_PX))
+
+		if _hero != null:
+			_hero.apply_rect(Vector2(LEFT_X, COL_TOP), Vector2(left_w, HERO_H))
+		if _monster != null:
+			_monster.apply_rect(Vector2(LEFT_X, COL_TOP + HERO_H + col_gap),
+				Vector2(left_w, MON_H))
+		if _book != null:
+			_book.apply_rect(Vector2(RIGHT_X, COL_TOP), Vector2(right_w, COL_H))
+
+		LOG_X = RIGHT_X
+		LOG_Y = COL_TOP
+		LOG_W = right_w
+		LOG_H = COL_H
 
 	# 顶栏高度也按比例（参考图里顶栏占内容高 7.03%，到那条亮分隔线为止）
 	if _topbar != null:
@@ -625,6 +708,8 @@ func _connect_signals() -> void:
 	_error_screen.quit_pressed.connect(_on_quit_pressed)
 	if _topbar != null and _topbar.has_signal("speed_cycle_requested"):
 		_topbar.connect("speed_cycle_requested", _cycle_combat_speed)
+	if _book != null and _book.has_signal("action_done"):
+		_book.connect("action_done", _on_book_action_done)
 
 	# ---- 游戏菜单（第六十五轮，用户 m08021 需求 2）
 	if _menu != null:
@@ -732,6 +817,8 @@ func _on_menu_load_slot(slot: int) -> void:
 	# 读档之后要按新状态整屏刷新：属性栏 / 棋盘 / 书页 / 顶栏 / BGM。
 	_sync_state()
 	_board.refresh_all()
+	if _realtime_mode and _arena != null:
+		_arena.call("rebuild_current_floor")
 	_sync_bgm()
 	_refresh_menu_state()
 
@@ -960,6 +1047,13 @@ var _monster_t: float = MONSTER_TICK      ## 距离下一次怪物行动还剩�
 func _process(delta: float) -> void:
 	if _input_lock > 0.0:
 		_input_lock = maxf(0.0, _input_lock - delta)
+
+	if _realtime_mode:
+		_tick_realtime_arena()
+		if _cursor != null:
+			_cursor.set_wanted(false)
+			_cursor.tick(delta)
+		return
 
 	# ---- 长按方向键：持续朝该方向移动（需求 2）
 	_poll_hold_move(delta)
@@ -1576,7 +1670,40 @@ func _input(event: InputEvent) -> void:
 				_book.call("_hide_craft")
 				get_viewport().set_input_as_handled()
 		return
-	if not (event is InputEventMouseButton) or not event.pressed:
+	if not (event is InputEventMouseButton):
+		return
+
+	if _realtime_mode:
+		var rmb := event as InputEventMouseButton
+		if rmb.button_index == MOUSE_BUTTON_LEFT:
+			if not rmb.pressed:
+				_arena_lmb_down = false
+				if _arena != null:
+					_arena.call("set_fire_held", false)
+				return
+			if _any_panel_open() or _craft_overlay_hit(rmb.position):
+				return
+			if _arena_host != null and _arena_host.get_global_rect().has_point(rmb.position):
+				# 点在收起/展开书页按钮上时不触发开火
+				if _book_toggle_btn != null and _book_toggle_btn.visible \
+						and _book_toggle_btn.get_global_rect().has_point(rmb.position):
+					return
+				_arena_lmb_down = true
+				if _arena != null:
+					_arena.call("set_fire_held", true)
+				get_viewport().set_input_as_handled()
+		elif rmb.button_index == MOUSE_BUTTON_RIGHT and rmb.pressed:
+			if _dialogue.is_open():
+				_dialogue.close()
+				get_viewport().set_input_as_handled()
+				return
+			if _shop.is_open():
+				_shop.close()
+				get_viewport().set_input_as_handled()
+				return
+		return
+
+	if not event.pressed:
 		return
 
 	# ★ 第一百七十七改：左右键语义对调（用户要求）
@@ -1674,10 +1801,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			# （刷新+闪光本身无害，但「按了没反应」比「按了偷偷刷一次」更诚实）。
 			if _title_screen:
 				return
-			# 面板开着时**不**在这里关：BookPanel 自己也在监听 B/Tab/K → close()。
-			# 这里若也调 close() 再 set_input_as_handled()，就会因为
-			# _unhandled_input 的传播顺序（谁先拿到不定）导致「按 B 关不掉」。
-			# 所以规则是：主控只负责开，关交给面板。
+			if _realtime_mode:
+				_toggle_book_collapsed()
+				get_viewport().set_input_as_handled()
+				return
 			if _book_open():
 				return
 			_open_book()
@@ -1708,6 +1835,31 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_menu()
 				get_viewport().set_input_as_handled()
 				return
+
+	# ---- 2.0 即时动作快捷键（冲刺 / 交互 / 自动开火开关）
+	if _realtime_mode and not _any_panel_open() and not _title_screen:
+		if event is InputEventKey:
+			var rk := event as InputEventKey
+			if rk.pressed and not rk.echo:
+				if rk.keycode == KEY_SPACE or rk.keycode == KEY_SHIFT:
+					if _arena != null:
+						_arena.call("trigger_dash")
+					get_viewport().set_input_as_handled()
+					return
+				elif rk.keycode == KEY_E:
+					if _arena != null:
+						_arena.call("trigger_interact")
+					get_viewport().set_input_as_handled()
+					return
+				elif rk.keycode == KEY_F:
+					if _arena != null:
+						var on: bool = bool(_arena.call("toggle_auto_fire"))
+						_fx.notice("自动开火：" + ("开启" if on else "关闭"), _log_anchor(),
+							MtPalette.ACCENT if on else MtPalette.DIM, 18)
+					get_viewport().set_input_as_handled()
+					return
+		# 实时模式下移动由 PlayerActor._physics_process 直接采样 WASD/方向键，不走格子步进
+		return
 
 	# ---- 方向键：**必须在 _busy 检查之前**
 	# 上一格的演出还没结束时按下的方向键不能丢，要进输入缓冲（_try_step 会处理），
@@ -2128,6 +2280,8 @@ func _on_shop_item_bought(index: int) -> void:
 	# 常驻右栏的道具袋，别让玩家关掉商店、再按一次 B 才看到新东西。
 	# 买失败（金币不足 / 背包已满）时也调一次是无害的：账本没变，刷新是幂等的。
 	_refresh_bag_panels()
+	if _realtime_mode and _arena != null:
+		_arena.call("refresh_book_loadout")
 
 	if _shop.is_open():
 		var shop_info: Dictionary = _api.get_shop_info()
@@ -2194,6 +2348,18 @@ func _sync_bgm() -> void:
 	var info: Dictionary = _api.get_level_info()
 	var chapter := int(info.get("chapter", 1))
 	_audio.play_bgm(_audio.explore_bgm_for_chapter(chapter), 0.45)
+
+
+## 把当前章节号推给棋盘/水光层：六章的地面、墙体与机关配色随之切换。
+func _apply_chapter_visual() -> void:
+	if _api == null:
+		return
+	var info: Dictionary = _api.get_level_info()
+	var ch := int(info.get("chapter", 1))
+	if _board != null and _board.has_method("set_chapter"):
+		_board.set_chapter(ch)
+	if _water != null and _water.has_method("set_chapter"):
+		_water.set_chapter(ch)
 
 
 ## M 键：静音 / 取消静音。
@@ -2280,6 +2446,8 @@ func _perform(r: Dictionary, ctx: Dictionary = {}) -> void:
 		#   表现层跟着走进去会造成"穿墙而过"的错觉。
 		"secret_wall":
 			await _play_secret_wall(r, ctx)
+		"mechanism":
+			await _play_mechanism(r)
 
 		# ---- 背包（BAG_SPEC §4）：地图上捡道具不再立刻生效，而是进背包
 		"bag_moved":
@@ -2459,6 +2627,43 @@ func _play_move(r: Dictionary) -> void:
 	await _wait(STEP_ANIM_WAIT)
 
 
+## 六章机关：开关切换后整盘重绘（门/潮汐路可通行性改变），并在玩家头顶给状态提示。
+func _play_mechanism(r: Dictionary) -> void:
+	var to_v: Variant = r.get("to", null)
+	var to_cell := _pc()
+	if typeof(to_v) == TYPE_VECTOR2I:
+		to_cell = to_v
+	elif typeof(to_v) == TYPE_VECTOR2:
+		to_cell = Vector2i(int(to_v.x), int(to_v.y))
+	_board.set_facing(_facing_of_api())
+	_board.set_player_cell(to_cell, true)
+	_board.refresh_all()
+	var kind := String(r.get("mechanism", ""))
+	var msg := ""
+	var col: Color = MtPalette.ACCENT
+	if kind == "coral":
+		var is_a := String(r.get("channel", "a")) == "a"
+		var now_open := bool(r.get("open", false))
+		msg = "%s珊瑚门 · %s" % ["赤" if is_a else "蓝", "开启" if now_open else "闭合"]
+		col = Color(1.0, 0.58, 0.52) if is_a else Color(0.62, 0.76, 1.0)
+		_sfx("sfx_door", 1.22 if is_a else 1.08, -2.0)
+	elif kind == "tide":
+		var high := bool(r.get("tide_high", false))
+		msg = "涨潮 · 水道接通 / 岩桥淹没" if high else "退潮 · 岩桥露出 / 水道断流"
+		col = Color(0.56, 0.78, 1.0) if high else Color(1.0, 0.76, 0.45)
+		_sfx("sfx_stairs", 1.18 if high else 0.86, -3.0)
+	else:
+		var sup := String(r.get("support", "bone"))
+		msg = {"iron": "铁骨碑已拆除 · 敌方防御强化解除",
+			"fury": "狂潮碑已拆除 · 敌方攻速强化解除",
+			"revive": "复苏碑已拆除 · 敌方恢复支援解除"}.get(sup, "骨碑已拆除")
+		col = MtPalette.GOLD
+		_sfx("sfx_kill", 1.28, -3.0)
+	if not msg.is_empty():
+		_fx.notice(msg, _board_center(to_cell) + Vector2(0, -52), col, 18)
+	await _wait(0.20)
+
+
 func _play_combat(r: Dictionary, ctx: Dictionary = {}) -> void:
 	var damage := int(r.get("damage_taken", 0))
 	var exp_gain := int(r.get("exp_gain", 0))
@@ -2550,6 +2755,8 @@ func _play_chest(r: Dictionary, ctx: Dictionary = {}) -> void:
 	_board.set_player_cell(cell, true)
 	_apply_stats(r, r.get("stats", {}))
 	_refresh_bag_panels()
+	if _realtime_mode and _arena != null:
+		_arena.call("refresh_book_loadout")
 
 	var txt := reward_name if reward_count <= 1 else "%s ×%d" % [reward_name, reward_count]
 	_fx.notice("宝箱：%s" % txt, center + Vector2(0, -20), MtPalette.GOLD, 17)
@@ -2612,6 +2819,8 @@ func _play_bag_moved(r: Dictionary, ctx: Dictionary = {}) -> void:
 	# 不等 `_perform()` 收尾的 `_sync_state()`，拾到的那一刻就推一次账本，
 	# 让右栏道具袋在飘字出现之前已经多了一格。
 	_refresh_bag_panels()
+	if _realtime_mode and _arena != null:
+		_arena.call("refresh_book_loadout")
 
 	# 拾取飘字：青绿色，和「立刻生效」的老 pick-up 区分开。
 	# stack > 1 表示叠到了已有格子上，数字写出来玩家才知道是第几个。
@@ -2683,6 +2892,7 @@ func _play_stairs(r: Dictionary) -> void:
 	await _wait(0.22)
 
 	# 切层：整块棋盘重读
+	_apply_chapter_visual()
 	_board.refresh_all()
 	_log.replace_all(_api.get_log())
 	_topbar.set_level_label(_api.get_level_label_of(to_floor))
@@ -2817,6 +3027,7 @@ func _sync_state(r: Dictionary = {}) -> void:
 	# 各 type 对「玩家是否移动」的规定不同（例如 pickup / stairs 会移动，
 	# combat_lose 明确不动），表现层不去猜，直接同步。
 	if _api != null and _api.available:
+		_apply_chapter_visual()
 		var want_cell: Vector2i = _pc()
 		if want_cell != _board._player_cell:
 			_board.set_player_cell(want_cell, false)
@@ -2832,6 +3043,8 @@ func _sync_state(r: Dictionary = {}) -> void:
 	# 放在这里而不是各个调用点：`_sync_state()` 已经是「动作结束后统一同步」的
 	# 唯一出口，逐点补必然会漏一个（历史上漏过"购买后不刷新"）。
 	_refresh_bag_panels()
+	if _realtime_mode and _arena != null:
+		_arena.call("refresh_book_loadout")
 
 
 func _stats_now() -> Dictionary:
@@ -2904,7 +3117,11 @@ func _show_end(mode: String) -> void:
 			_audio.play_bgm("victory", 0.35)
 		else:
 			_audio.play_bgm("gameover", 0.35)
-	_end_screen.show_result(mode, _last_stats)
+	var end_stats: Dictionary = _last_stats.duplicate()
+	if _api != null:
+		end_stats["level_label"] = _api.get_level_label()
+		end_stats["chapter_name"] = _api.get_chapter_name()
+	_end_screen.show_result(mode, end_stats)
 
 
 # ================================================================ 工具
@@ -2973,3 +3190,164 @@ func _door_color(door: String) -> Color:
 		"blue": return MtPalette.tile_color(5)
 		"red": return MtPalette.tile_color(6)
 		_: return MtPalette.ACCENT
+
+
+# ================================================================ 2.0 即时动作战场管理
+
+func _init_realtime_arena() -> void:
+	_arena_host = SubViewportContainer.new()
+	_arena_host.name = "ArenaHost"
+	_arena_host.stretch = true
+	_arena_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_arena_host)
+	if _map_frame != null:
+		move_child(_arena_host, _map_frame.get_index() + 1)
+
+	_arena_vp = SubViewport.new()
+	_arena_vp.name = "ArenaViewport"
+	_arena_vp.world_2d = World2D.new()
+	_arena_vp.handle_input_locally = false
+	_arena_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_arena_host.add_child(_arena_vp)
+
+	_arena = Arena2DScript.new()
+	_arena.name = "Arena2D"
+	_arena_vp.add_child(_arena)
+
+	_arena.connect("stats_changed", _on_arena_stats_changed)
+	_arena.connect("book_changed", _on_arena_book_changed)
+	_arena.connect("monster_inspected", _on_arena_monster_inspected)
+	_arena.connect("shop_requested", _on_arena_shop_requested)
+	_arena.connect("npc_requested", _on_arena_npc_requested)
+	_arena.connect("floor_changed", _on_arena_floor_changed)
+	_arena.connect("victory_reached", _on_arena_victory)
+	_arena.connect("game_over_reached", _on_arena_game_over)
+	_arena.connect("combat_notice", _on_arena_notice)
+	_arena.connect("sfx_requested", _on_arena_sfx)
+
+	# 书页展开/收起浮标按钮（方便鼠标党一键扩大走位视野）
+	_book_toggle_btn = Button.new()
+	_book_toggle_btn.name = "BookToggleBtn"
+	_book_toggle_btn.focus_mode = Control.FOCUS_NONE
+	_book_toggle_btn.text = "收起书页 [Tab]"
+	_book_toggle_btn.z_index = 22
+	var normal_sb := UiKit.pill_style(Color(0.05, 0.17, 0.24, 0.88),
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.65), 8, 1)
+	var hover_sb := UiKit.pill_style(Color(0.08, 0.25, 0.34, 0.96), MtPalette.ACCENT, 8, 1)
+	_book_toggle_btn.add_theme_stylebox_override("normal", normal_sb)
+	_book_toggle_btn.add_theme_stylebox_override("hover", hover_sb)
+	_book_toggle_btn.add_theme_stylebox_override("pressed", hover_sb)
+	_book_toggle_btn.add_theme_color_override("font_color", MtPalette.TEXT)
+	_book_toggle_btn.add_theme_font_size_override("font_size", 13)
+	_book_toggle_btn.pressed.connect(_toggle_book_collapsed)
+	add_child(_book_toggle_btn)
+
+
+func _tick_realtime_arena() -> void:
+	if _arena == null or _arena_vp == null or _arena_host == null:
+		return
+	var should_pause: bool = (not _running) or _title_screen or _any_panel_open() \
+		or _craft_overlay_open() or _end_screen.is_showing() or _error_screen.visible
+	_arena.call("set_combat_paused", should_pause)
+	if should_pause:
+		if _arena_lmb_down:
+			_arena_lmb_down = false
+			_arena.call("set_fire_held", false)
+		return
+
+	# 把主视口鼠标坐标映射到 SubViewport 的 2D 世界坐标（自动计入 Camera2D 平移）
+	var local_mouse: Vector2 = get_viewport().get_mouse_position() - _arena_host.global_position
+	var world_mouse: Vector2 = _arena_vp.get_canvas_transform().affine_inverse() * local_mouse
+	_arena.call("update_mouse_world", world_mouse)
+
+	# 兜底同步按住左键状态（防止鼠标拖出窗口释放时卡住开火）
+	if _arena_lmb_down and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_arena_lmb_down = false
+		_arena.call("set_fire_held", false)
+
+
+func _toggle_book_collapsed() -> void:
+	_book_collapsed = not _book_collapsed
+	_setup_layout()
+	if not _book_collapsed and _book != null and _api != null:
+		_book.set("api_ref", _api)
+		_book.refresh(_api.get_book_info())
+		if _book.has_method("flash"):
+			_book.call("flash")
+
+
+func _on_book_action_done(_action_type: String, ok: bool, _message: String) -> void:
+	if not ok or _api == null:
+		return
+	_apply_stats({}, _api.get_stats())
+	if _realtime_mode and _arena != null:
+		_arena.call("refresh_book_loadout")
+
+
+func _on_arena_stats_changed(stats: Dictionary) -> void:
+	_apply_stats({}, stats)
+
+
+func _on_arena_book_changed() -> void:
+	_refresh_bag_panels()
+
+
+func _on_arena_monster_inspected(info: Dictionary) -> void:
+	if _monster != null:
+		_monster.show_monster(info)
+
+
+func _on_arena_shop_requested(shop_info: Dictionary) -> void:
+	_sfx("sfx_shop")
+	_shop.open_with(_api, shop_info)
+	_sync_bgm()
+
+
+func _on_arena_npc_requested(text: String) -> void:
+	_dialogue.show_dialogue(text, "沧翁")
+
+
+func _on_arena_floor_changed(_new_floor: int) -> void:
+	_apply_chapter_visual()
+	if _api != null:
+		_topbar.set_level_label(_api.get_level_label())
+		_fx.center_banner("%s  %s" % [_api.get_chapter_name(), _api.get_level_label()], MtPalette.ACCENT, 34)
+	_sync_bgm()
+
+
+func _on_arena_victory() -> void:
+	_fx.center_banner("通  关", MtPalette.ACCENT, 48)
+	if _audio != null:
+		_audio.play_bgm("victory", 0.35)
+	_show_end("victory")
+
+
+func _on_arena_game_over(_cause: String) -> void:
+	_fx.center_banner("你 倒 下 了", MtPalette.DANGER, 42)
+	_show_end("dead")
+
+
+func _on_arena_notice(text: String, color: Color) -> void:
+	if _fx != null:
+		_fx.notice(text, _log_anchor(), color, 18)
+
+
+func _on_arena_sfx(sfx_name: String) -> void:
+	match sfx_name:
+		"hit": _sfx("sfx_hit", randf_range(0.95, 1.12), -4.0)
+		"hurt": _sfx("sfx_hurt")
+		"kill": _sfx("sfx_kill")
+		"pickup": _sfx("sfx_pickup")
+		"door": _sfx("sfx_door")
+		"locked": _sfx("sfx_locked")
+		"stairs": _sfx("sfx_stairs")
+		"levelup": _sfx("sfx_levelup")
+		"step": _sfx("sfx_step", 1.25, -4.0)
+		"npc": _sfx("sfx_npc")
+		"bagfull": _sfx("sfx_bagfull")
+		_: pass
+
+
+## 供测试读取 2.0 即时动作战场节点。
+func realtime_arena() -> Node2D:
+	return _arena

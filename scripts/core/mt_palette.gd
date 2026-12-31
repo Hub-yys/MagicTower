@@ -12,7 +12,14 @@ extends RefCounted
 const BG := Color(0.039, 0.102, 0.141)          # #0a1a24 窗口底色（深海最暗）
 const PANEL := Color(0.055, 0.145, 0.188)       # #0e2530 面板
 const PANEL_2 := Color(0.090, 0.239, 0.290)     # #173d4a 面板高亮层
+const PANEL_GLASS := Color(0.043, 0.118, 0.161, 0.92)   # 深海半透磨砂面板
+const PANEL_CARD := Color(0.067, 0.173, 0.224, 0.92)    # 卡片/浮起层
+const PANEL_WELL := Color(0.025, 0.075, 0.106, 0.92)    # 凹槽/立绘底
+const PANEL_ROW := Color(0.036, 0.102, 0.142, 0.62)     # 属性行柔底
 const BORDER := Color(0.176, 0.420, 0.478)      # #2d6b7a 边框
+const BORDER_SOFT := Color(0.220, 0.500, 0.570, 0.58)   # 柔和细描边
+const RIM_GLOW := Color(0.540, 0.910, 0.875, 0.36)      # 顶部海光微高光
+const SHADOW := Color(0.008, 0.028, 0.045, 0.58)        # 深海投影
 const TEXT := Color(0.878, 0.957, 0.969)        # #e0f4f7 主文字
 const DIM := Color(0.561, 0.702, 0.741)         # #8fb3bd 次要文字
 const ACCENT := Color(0.498, 0.875, 0.816)      # #7fdfd0 强调（海光青）

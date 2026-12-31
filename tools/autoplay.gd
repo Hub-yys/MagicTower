@@ -445,6 +445,11 @@ func _made_progress(cell: Vector2i, t: int) -> bool:
 	# 两种都是「没进展」，标掉避免死循环。
 	if t in [10, 11, 12, 13, 18, 19, 23, 24, 25, 26, 27, 28, 29, 30]:
 		return false
+	# 六章机关：珊瑚/潮汐开关与动态通路踩上去不会消失，但状态已改变；
+	# 标成「本次不再选为目标」，BFS 仍可把它当普通可通行格穿过。
+	# 骨碑踩完会变空地，不需要列在这里。
+	if t >= 31 and t <= 37:
+		return false
 	return true
 
 

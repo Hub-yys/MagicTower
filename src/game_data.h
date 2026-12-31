@@ -155,6 +155,20 @@ enum TileType {
 	TILE_SCROLL_TP = 28,
 	TILE_ORB_ATK = 29,
 	TILE_ORB_DEF = 30,
+	// ---- 六章差异化机关（2026-12 风格执行）--------------------------------
+	// 珊瑚回廊：踩机关切换同纹路珊瑚门（赤=1 / 蓝=2）。
+	TILE_CORAL_SWITCH_A = 31,
+	TILE_CORAL_SWITCH_B = 32,
+	TILE_CORAL_DOOR_A = 33,
+	TILE_CORAL_DOOR_B = 34,
+	// 深渊裂谷：潮汐机关在「退潮岩桥 / 涨潮水道」之间切换。
+	TILE_TIDE_SWITCH = 35,
+	TILE_TIDE_ROCK = 36,     // 退潮(低潮)可走，涨潮时被淹
+	TILE_TIDE_CURRENT = 37,  // 涨潮可走，退潮时是断流
+	// 鲸骨王庭：可拆除的敌方支援碑（踩上去即拆除，永久生效）。
+	TILE_BONE_IRON = 38,     // 铁骨碑：范围内怪物防御强化
+	TILE_BONE_FURY = 39,     // 狂潮碑：范围内怪物攻速强化
+	TILE_BONE_REVIVE = 40,   // 复苏碑：范围内怪物战斗内自我恢复
 };
 
 // ---------------------------------------------------------------------------
@@ -330,7 +344,7 @@ constexpr int SHOP_REFRESH_COST = 20;
 ///   材料只进袋子、不能吃、不能摆上书页，唯一用途是升级武器
 ///   （见 `MagicTower/src/bag_data.h` 的 `upgrade_material_target_grade`）。
 ///   价格按品级递增：越往上越贵，让「升到红」是真的要攒一阵。
-constexpr int SHOP_POOL_COUNT = 24;
+constexpr int SHOP_POOL_COUNT = 40;
 
 inline const std::array<ShopItemDef, SHOP_POOL_COUNT> &shop_pool() {
 	// ★ 第六十轮（用户 m02503 需求 2 + 需求 4）改写过 desc：
@@ -375,6 +389,24 @@ inline const std::array<ShopItemDef, SHOP_POOL_COUNT> &shop_pool() {
 			{ "bomb", "深海炸弹", "进袋子。摆上书页后每 8 回合削怪物 25% 满血（至少 400），耐久 3", 85, SHOP_ATK, 400 },
 			{ "revive", "潮汐之心", "进袋子。摆上书页后致死时自动消耗：HP 回满并获得 1 回合无敌", 220, SHOP_HP, 900 },
 			{ "scroll_tp", "回城卷轴", "进袋子。摆上书页后点一下传送回本层落点", 40, SHOP_HP, 0 },
+			// ---- 2.0 扩充武器库（池下标 24..38：6 大武器类 × 差异化武器）----
+			{ "sword_frost", "霜月细剑", "剑系 · Cost 2 · 占 1×2。极速寒气突刺剑光，命中减速敌人", 95, SHOP_ATK, 26 },
+			{ "sword_abyss", "深渊巨剑", "剑系 · Cost 4 · 占 2×3。超宽重劈巨浪剑气，高伤强击退破甲", 210, SHOP_ATK, 78 },
+			{ "staff_arcane", "海光法杖", "法杖系 · Cost 2 · 占 1×3。自动追踪海光奥术法球，轻松风筝", 105, SHOP_ATK, 34 },
+			{ "staff_storm", "雷鳗魔杖", "法杖系 · Cost 3 · 占 1×2。落雷电球，命中弹射 3 名附近敌人", 155, SHOP_ATK, 42 },
+			{ "staff_vortex", "漩涡权杖", "法杖系 · Cost 4 · 占 2×2。释放持续聚怪水涡法阵，范围绞杀", 205, SHOP_ATK, 58 },
+			{ "rod_coral", "珊瑚长棍", "盘龙棍系 · Cost 2 · 占 1×3。360° 护身横扫气环，震退贴脸怪", 100, SHOP_ATK, 32 },
+			{ "rod_dragon", "盘龙定海棍", "盘龙棍系 · Cost 4 · 占 1×4。大范围盘龙光轮，可格挡击碎敌方弹幕", 220, SHOP_ATK, 64 },
+			{ "rod_whale", "双节鲸骨棍", "盘龙棍系 · Cost 2 · 占 1×2。高频近中程双连震击，手感极快", 110, SHOP_ATK, 24 },
+			{ "dagger_boomerang", "锯齿回旋镖", "飞刀系 · Cost 3 · 占 2×2。直线穿透后折返归位，双向二段伤害", 150, SHOP_ATK, 38 },
+			{ "dagger_kunai", "影鳞苦无", "飞刀系 · Cost 2 · 占 1×1。仅占 1 格边角，一次扇形齐射 3 枚苦无", 125, SHOP_ATK, 22 },
+			{ "cannon_hand", "舰载手炮", "火炮系 · Cost 3 · 占 2×2。高速爆裂炮弹，命中炸开圆形 AOE", 160, SHOP_ATK, 54 },
+			{ "cannon_mortar", "迫击海雷筒", "火炮系 · Cost 4 · 占 2×3。越障抛物线重炮，落地超大冲击波", 215, SHOP_ATK, 76 },
+			{ "cannon_flak", "霰弹火铳", "火炮系 · Cost 2 · 占 2×1。近中距 5 发锥形霰弹齐轰，超高击退", 115, SHOP_ATK, 28 },
+			{ "gun_flint", "深海燧发枪", "枪系 · Cost 2 · 占 2×1。极速精准狙击直弹，超远射程必穿甲", 120, SHOP_ATK, 46 },
+			{ "gun_bubble", "连发气泡机枪", "枪系 · Cost 3 · 占 2×2。高频高压水泡连射弹雨，持续压制", 165, SHOP_ATK, 20 },
+			// ---- Cost 上限扩容道具（池下标 39）----
+			{ "cost_pearl", "海魂扩容珠", "进袋子。使用后永久提升武器 Cost 上限 +1", 140, SHOP_ATK, 1 },
 	} };
 	return items;
 }
@@ -557,7 +589,7 @@ struct TileMeta {
 
 // 下标即 TileType 值
 inline const TileMeta &tile_meta(int type) {
-	static const std::array<TileMeta, 31> meta = { {
+	static const std::array<TileMeta, 41> meta = { {
 			{ "floor", "地板", true },             // 0  空地
 			{ "wall", "墙", false },               // 1  墙
 			{ "stairs_up", "上楼", true },         // 2  上楼
@@ -601,6 +633,16 @@ inline const TileMeta &tile_meta(int type) {
 			{ "scroll_tp", "回城卷轴", true },    // 28 书页传送工具，拾取进背包
 			{ "gem_red", "攻击宝珠", true },      // 29 书页常驻件（区别于即时生效的红宝石）
 			{ "gem_blue", "防御宝珠", true },     // 30 书页常驻件（区别于即时生效的蓝宝石）
+			{ "coral_switch_a", "赤珊瑚机关", true },    // 31
+			{ "coral_switch_b", "蓝珊瑚机关", true },    // 32
+			{ "coral_door_a", "赤珊瑚门", false },       // 33 随赤机关开合
+			{ "coral_door_b", "蓝珊瑚门", false },       // 34 随蓝机关开合
+			{ "tide_switch", "潮汐机关", true },         // 35 切换涨潮/退潮
+			{ "tide_rock", "退潮岩桥", false },          // 36 仅退潮可走
+			{ "tide_current", "涨潮水道", false },       // 37 仅涨潮可走
+			{ "bone_iron", "铁骨碑", true },             // 38 削弱范围怪物防御
+			{ "bone_fury", "狂潮碑", true },             // 39 削弱范围怪物攻速
+			{ "bone_revive", "复苏碑", true },           // 40 阻止范围怪物回血
 	} };
 	if (type < 0 || type >= static_cast<int>(meta.size())) {
 		return meta[TILE_WALL];

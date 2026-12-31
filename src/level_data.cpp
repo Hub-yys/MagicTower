@@ -134,8 +134,8 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
         "#a##C.#C.##",
         "#L..#Y.Y#.#",
         "#.........#",
-        "#.y1Y#.1y.#",
-        "#..#Cp#.1.#",
+        "#.#1I#.1y.#",
+        "##F#CpB.1.#",
         "#.1#.P#g..#",
         "#...##..S.#",
         "#>......G.#",
@@ -266,9 +266,9 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
         "#..1...1G.#",
         "#.........#",
         "##B#.#B#..#",
-        "#p.P#.Cp#.#",
+        "#p.P#.Cp#$#",
         "#C$.#b.g#a#",
-        "####....#<#",
+        "####....W<#",
         "###########",
 
         // ==== 3-5 ====
@@ -423,8 +423,8 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
         "#....#bg#$#",
         "###..RC.#.#",
         "#rg#.1##..#",
-        "#.CR.G...p#",
-        "#.p#.....>#",
+        "#.CR.G..hp#",
+        "#.p#Ciiif>#",
         "###########",
 
         // ==== 4-5 ====
@@ -694,9 +694,9 @@ constexpr const char *kFloorAscii[MAX_FLOOR][MAP_H] = {
         "#p.1..#rg##",
         "#....r#$G##",
         "#.g1...R#.#",
-        "#....W..1.#",
-        "##R##G#.p.#",
-        "#.Cg#C#.#M#",
+        "#....W..1m#",
+        "##R##G#.pk#",
+        "#.Cg#C#.lM#",
         "#$rP#C#.#<#",
         "###########",
 
@@ -937,6 +937,37 @@ bool decode_char(char c, int level_index, Cell &out) {
 			return true;
 		case 'V':
 			out.type = TILE_ORB_DEF;
+			return true;
+		// ---- 六章机关符号（2026-12 风格执行；均为原先未使用的字母）----
+		case 'F':
+			out.type = TILE_CORAL_SWITCH_A;
+			return true;
+		case 'H':
+			out.type = TILE_CORAL_SWITCH_B;
+			return true;
+		case 'I':
+			out.type = TILE_CORAL_DOOR_A;
+			return true;
+		case 'Z':
+			out.type = TILE_CORAL_DOOR_B;
+			return true;
+		case 'f':
+			out.type = TILE_TIDE_SWITCH;
+			return true;
+		case 'h':
+			out.type = TILE_TIDE_ROCK;
+			return true;
+		case 'i':
+			out.type = TILE_TIDE_CURRENT;
+			return true;
+		case 'k':
+			out.type = TILE_BONE_IRON;
+			return true;
+		case 'l':
+			out.type = TILE_BONE_FURY;
+			return true;
+		case 'm':
+			out.type = TILE_BONE_REVIVE;
 			return true;
 		case 'N':
 			out.type = TILE_NPC;

@@ -13,6 +13,7 @@ signal closed
 
 const MtPalette = preload("res://scripts/core/mt_palette.gd")
 const UiKit = preload("res://scripts/ui/ui_kit.gd")
+const SpriteLib = preload("res://scripts/core/sprite_lib.gd")
 
 const MARGIN := 24
 const MIN_H := 150
@@ -29,9 +30,14 @@ const MAX_W := 1320.0
 
 var _scrim: ColorRect
 var _panel: Panel
+var _portrait_box: Panel
+var _portrait: TextureRect
+var _name_pill: Panel
 var _name_label: Label
+var _sep: Control
 var _text_label: Label
 var _hint: Label
+var _show_portrait := true
 
 var _open := false
 var _full_text := ""
@@ -60,38 +66,73 @@ func _build() -> void:
 	_panel_w = minf(vp.x - margin * 2.0, MAX_W * clampf(_s, 1.0, 1.3))
 	var init_w := _panel_w
 
-	_scrim = UiKit.make_scrim(vp, 0.45)
+	_scrim = UiKit.make_scrim(vp, 0.50)
 	_scrim.visible = false
 	add_child(_scrim)
 
-	_panel = Panel.new()
+	_panel = UiKit.make_glass_panel(Vector2(init_w, min_h),
+		Color(0.036, 0.106, 0.146, 0.96),
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.62),
+		int(14.0 * _s), head_h, MtPalette.ACCENT, 22, true)
 	_panel.size = Vector2(init_w, min_h)
 	_panel.position = Vector2((vp.x - init_w) * 0.5, vp.y - min_h - margin)
-	_panel.add_theme_stylebox_override("panel",
-		UiKit.panel_style(MtPalette.PANEL, MtPalette.ACCENT, 2, 12))
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_panel)
 
-	_name_label = UiKit.make_label("神秘人", UiKit.fs(16, _s), MtPalette.ACCENT)
-	_name_label.position = Vector2(22.0 * _s, 14.0 * _s)
-	_name_label.size = Vector2(300.0 * _s, 22.0 * _s)
-	_panel.add_child(_name_label)
+	# NPC 头像框（对话模式显示，怪物详情模式隐藏）
+	var p_sz := 86.0 * _s
+	_portrait_box = Panel.new()
+	_portrait_box.position = Vector2(22.0 * _s, head_h + 10.0 * _s)
+	_portrait_box.size = Vector2(p_sz, p_sz)
+	_portrait_box.add_theme_stylebox_override("panel",
+		UiKit.well_style(MtPalette.PANEL_WELL,
+			Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.40), int(10.0 * _s)))
+	_portrait_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(_portrait_box)
 
-	var sep := UiKit.make_separator(init_w - 44.0 * _s, MtPalette.BORDER)
-	sep.position = Vector2(22.0 * _s, 42.0 * _s)
-	_panel.add_child(sep)
+	_portrait = TextureRect.new()
+	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait.position = Vector2(8.0 * _s, 8.0 * _s)
+	_portrait.size = Vector2(p_sz - 16.0 * _s, p_sz - 16.0 * _s)
+	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_portrait.texture = SpriteLib.tex("npc")
+	_portrait_box.add_child(_portrait)
+
+	# 说话人名牌胶囊
+	var pill_h := 30.0 * _s
+	_name_pill = Panel.new()
+	_name_pill.position = Vector2(22.0 * _s, 9.0 * _s)
+	_name_pill.size = Vector2(180.0 * _s, pill_h)
+	_name_pill.add_theme_stylebox_override("panel",
+		UiKit.pill_style(Color(0.06, 0.21, 0.26, 0.88),
+			Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.55),
+			int(round(pill_h * 0.5)), 1))
+	_name_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(_name_pill)
+
+	_name_label = UiKit.make_label("神秘人", UiKit.fs(15, _s), MtPalette.ACCENT)
+	_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_name_pill.add_child(_name_label)
+
+	_sep = UiKit.make_soft_divider(init_w - 44.0 * _s,
+		Color(MtPalette.ACCENT.r, MtPalette.ACCENT.g, MtPalette.ACCENT.b, 0.42), false)
+	_sep.position = Vector2(22.0 * _s, head_h - 3.0 * _s)
+	_panel.add_child(_sep)
 
 	_text_label = Label.new()
 	_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	_text_label.position = Vector2(22.0 * _s, head_h + 6.0 * _s)
+	_text_label.position = Vector2(22.0 * _s, head_h + 10.0 * _s)
 	_text_label.size = Vector2(init_w - 44.0 * _s, min_h - head_h - float(FOOT_H) * _s)
 	_text_label.add_theme_font_size_override("font_size", _text_size)
 	_text_label.add_theme_color_override("font_color", MtPalette.TEXT)
 	_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.add_child(_text_label)
 
-	_hint = UiKit.make_label("Enter / 空格 继续", UiKit.fs(12, _s), MtPalette.DIM)
+	_hint = UiKit.make_label("Enter / 空格 继续 ▼", UiKit.fs(13, _s), MtPalette.ACCENT)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_panel.add_child(_hint)
 
@@ -137,6 +178,7 @@ func show_monster_info(mon: Dictionary, player_cell: Vector2i, mon_cell: Vector2
 	_open = true
 	visible = true
 	_scrim.visible = true
+	_show_portrait = false
 	_full_text = "\n".join(lines)
 	_name_label.text = mon_name
 	_name_label.add_theme_color_override("font_color",
@@ -166,11 +208,12 @@ func show_dialogue(text: String, speaker: String = "神秘人") -> void:
 	_open = true
 	visible = true
 	_scrim.visible = true
+	_show_portrait = (_portrait != null and _portrait.texture != null)
 	_full_text = text
 	_name_label.text = speaker
 	# 恢复 NPC 对话的默认样式（可能刚从「怪物信息」面板切换过来）
 	_name_label.add_theme_color_override("font_color", MtPalette.ACCENT)
-	_hint.text = "Enter / 空格 继续"
+	_hint.text = "Enter / 空格 继续 ▼"
 	_typing = true
 
 	_layout_for_text(text)
@@ -196,8 +239,22 @@ func _layout_for_text(text: String) -> void:
 	var head_h := float(HEAD_H) * _s
 	var foot_h := float(FOOT_H) * _s
 	var panel_w := _panel_w
-	var inner_w := panel_w - 44.0 * _s
+	var left_x := 22.0 * _s
+	if _portrait_box != null:
+		_portrait_box.visible = _show_portrait
+		if _show_portrait:
+			left_x = 22.0 * _s + _portrait_box.size.x + 20.0 * _s
+	var inner_w := panel_w - left_x - 24.0 * _s
 	var panel_x := (vp.x - panel_w) * 0.5
+
+	# 名牌宽度贴合文字
+	if _name_pill != null and _name_label != null:
+		var nfont: Font = _name_label.get_theme_font("font")
+		if nfont == null:
+			nfont = ThemeDB.fallback_font
+		var nw := nfont.get_string_size(_name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
+			UiKit.fs(15, _s)).x
+		_name_pill.size.x = clampf(nw + 36.0 * _s, 110.0 * _s, panel_w * 0.45)
 
 	# 用真实字体量出折行后的高度
 	var font: Font = _text_label.get_theme_font("font")
@@ -209,15 +266,22 @@ func _layout_for_text(text: String) -> void:
 	var lines := maxi(1, int(ceil(needed / line_h)))
 	needed += float(lines - 1) * float(LINE_SPACING) * _s
 
-	var h := clampf(head_h + foot_h + float(PAD_V) * _s + needed + 8.0,
+	var min_body := (_portrait_box.size.y + 8.0 * _s) if (_show_portrait and _portrait_box != null) else 0.0
+	var h := clampf(head_h + foot_h + float(PAD_V) * _s + maxf(needed + 10.0, min_body),
 		float(MIN_H) * _s, float(MAX_H) * _s * 1.4)
 	_panel.size = Vector2(panel_w, h)
 	_panel.position = Vector2(panel_x, vp.y - h - margin)
+	# 同步面板顶部高光饰层尺寸
+	for ch in _panel.get_children():
+		if ch is UiKit.PanelChrome:
+			ch.size = _panel.size
+			ch.queue_redraw()
 
-	_text_label.size = Vector2(inner_w, h - head_h - foot_h)
+	_text_label.position = Vector2(left_x, head_h + 12.0 * _s)
+	_text_label.size = Vector2(inner_w, h - head_h - foot_h - 4.0 * _s)
 	_text_label.add_theme_constant_override("line_spacing", int(float(LINE_SPACING) * _s))
-	_hint.position = Vector2(inner_w - 150.0 * _s, h - 26.0 * _s)
-	_hint.size = Vector2(172.0 * _s, 20.0 * _s)
+	_hint.position = Vector2(panel_w - 230.0 * _s, h - 30.0 * _s)
+	_hint.size = Vector2(206.0 * _s, 22.0 * _s)
 
 
 func close() -> void:
