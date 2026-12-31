@@ -948,10 +948,10 @@ func fate_mark_used(floor_no: int, door_id: int) -> Dictionary:
 	return _call_dict("fate_mark_used", [floor_no, door_id])
 
 
-func fate_add_progress(clue_delta: int, contract_delta: int) -> Dictionary:
+func fate_add_progress(clue_delta: int, contract_delta: int, clue_chapter: int = 0) -> Dictionary:
 	if not available or game == null or not game.has_method("fate_add_progress"):
 		return {}
-	return _call_dict("fate_add_progress", [clue_delta, contract_delta])
+	return _call_dict("fate_add_progress", [clue_delta, contract_delta, clue_chapter])
 
 
 func get_ending_info() -> Dictionary:

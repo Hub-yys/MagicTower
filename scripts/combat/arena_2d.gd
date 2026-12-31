@@ -1614,7 +1614,7 @@ func _activate_fate_door(door: Dictionary) -> void:
 	if bool(door.get("used", false)) and api.has_method("fate_mark_used"):
 		api.fate_mark_used(_floor_no, int(door["id"]))
 	if api.has_method("fate_add_progress"):
-		var pr: Dictionary = api.fate_add_progress(1 if kind == "yellow" else 0, 1 if kind == "black" else 0)
+		var pr: Dictionary = api.fate_add_progress(1 if kind == "yellow" else 0, 1 if kind == "black" else 0, _chapter if kind == "yellow" else 0)
 		if kind == "yellow" and bool(pr.get("purify_sigil", false)) and _fate_clues == 5:
 			msg += " 五枚残片共鸣拼合——获得【净化圣印】！"
 	_fate_door_feedback(door, msg, col)

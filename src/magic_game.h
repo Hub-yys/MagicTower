@@ -287,7 +287,7 @@ public:
 	// ---- 2.0 Phase3：命运门进度（随存档持久化）-------------------------
 	Dictionary get_fate_progress() const;
 	Dictionary fate_mark_used(int floor_no, int door_id);
-	Dictionary fate_add_progress(int clue_delta, int contract_delta);
+	Dictionary fate_add_progress(int clue_delta, int contract_delta, int clue_chapter = 0);
 	/// 2.0 Phase5：按线索数/深渊契约决定四结局之一（id/title/subtitle/...）。
 	Dictionary get_ending_info() const;
 	/// 2.0 Phase5：六章主线剧情文本（chapter 1..6）。
@@ -346,6 +346,7 @@ private:
 	int m_fate_clues = 0; // 黄色线索门累计记忆残片
 	int m_abyss_contract = 0; // 黑色未知门累计深渊契约层数
 	bool m_purify_sigil = false; // 净化圣印：五枚记忆残片集齐时获得，真结局必备
+	uint8_t m_clue_mask = 0; // 实际从哪几章黄色线索门取得残片（bit0..5）
 	uint8_t m_fate_used[mt::MAX_FLOOR] = {}; // 每层 bit0..4 = 五扇命运门已使用
 	int m_key_yellow = mt::INIT_KEY_YELLOW;
 	int m_key_blue = mt::INIT_KEY_BLUE;

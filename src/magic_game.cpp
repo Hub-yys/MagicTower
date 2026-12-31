@@ -283,7 +283,7 @@ void MagicGame::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("rt_altar_bargain", "mode"), &MagicGame::rt_altar_bargain, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("get_fate_progress"), &MagicGame::get_fate_progress);
 	ClassDB::bind_method(D_METHOD("fate_mark_used", "floor_no", "door_id"), &MagicGame::fate_mark_used);
-	ClassDB::bind_method(D_METHOD("fate_add_progress", "clue_delta", "contract_delta"), &MagicGame::fate_add_progress);
+	ClassDB::bind_method(D_METHOD("fate_add_progress", "clue_delta", "contract_delta", "clue_chapter"), &MagicGame::fate_add_progress, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("get_ending_info"), &MagicGame::get_ending_info);
 	ClassDB::bind_method(D_METHOD("get_chapter_story", "chapter"), &MagicGame::get_chapter_story);
 	ClassDB::bind_method(D_METHOD("get_memory_fragments"), &MagicGame::get_memory_fragments);
@@ -396,6 +396,7 @@ void MagicGame::reset() {
 	m_fate_clues = 0;
 	m_abyss_contract = 0;
 	m_purify_sigil = false;
+	m_clue_mask = 0;
 	for (int f = 0; f < mt::MAX_FLOOR; ++f) {
 		m_fate_used[f] = 0;
 	}
@@ -691,17 +692,24 @@ Dictionary MagicGame::get_memory_fragments() const {
 		"潮核回响：被黑潮吞噬的海皇仍在王座深处压制灾厄，等待最后抉择。",
 	};
 	Array entries;
+	int unlocked_count = 0;
 	for (int i = 0; i < 6; ++i) {
+		const bool old_fallback = m_clue_mask == 0 && m_fate_clues > 0;
+		const bool is_unlocked = old_fallback ? (i < m_fate_clues) : ((m_clue_mask & (1u << i)) != 0);
+		if (is_unlocked) {
+			++unlocked_count;
+		}
 		Dictionary e;
 		e["index"] = i + 1;
 		e["title"] = zh(names[i]);
-		e["unlocked"] = i < m_fate_clues;
-		e["text"] = (i < m_fate_clues) ? zh(texts[i]) : zh("尚未寻回的记忆残片。推开黄色线索门，让潮汐手札记起这段真相。");
+		e["unlocked"] = is_unlocked;
+		e["text"] = is_unlocked ? zh(texts[i]) : zh("尚未寻回的记忆残片。推开黄色线索门，让潮汐手札记起这段真相。");
 		entries.push_back(e);
 	}
 	Dictionary d;
 	d["clues"] = m_fate_clues;
-	d["unlocked"] = std::max(0, std::min(6, m_fate_clues));
+	d["unlocked"] = unlocked_count;
+	d["clue_mask"] = static_cast<int>(m_clue_mask);
 	d["purify_sigil"] = m_purify_sigil;
 	d["abyss_contract"] = m_abyss_contract;
 	d["entries"] = entries;
@@ -1493,9 +1501,21 @@ Dictionary MagicGame::fate_mark_used(int floor_no, int door_id) {
 }
 
 
-Dictionary MagicGame::fate_add_progress(int clue_delta, int contract_delta) {
+Dictionary MagicGame::fate_add_progress(int clue_delta, int contract_delta, int clue_chapter) {
+	const int old_clues = m_fate_clues;
 	m_fate_clues = std::max(0, m_fate_clues + clue_delta);
 	m_abyss_contract = std::max(0, m_abyss_contract + contract_delta);
+	if (clue_delta > 0) {
+		if (clue_chapter >= 1 && clue_chapter <= 6) {
+			m_clue_mask |= static_cast<uint8_t>(1u << (clue_chapter - 1));
+		} else {
+			// 旧调用方未提供来源章节：保持顺序解锁兼容。
+			const int hi = std::min(6, m_fate_clues);
+			for (int i = std::max(0, old_clues); i < hi; ++i) {
+				m_clue_mask |= static_cast<uint8_t>(1u << i);
+			}
+		}
+	}
 	// 五枚记忆残片拼合出「净化圣印」；它只授予一次并永久持有。
 	if (m_fate_clues >= 5) {
 		m_purify_sigil = true;
@@ -1505,6 +1525,7 @@ Dictionary MagicGame::fate_add_progress(int clue_delta, int contract_delta) {
 	d["clues"] = m_fate_clues;
 	d["abyss_contract"] = m_abyss_contract;
 	d["purify_sigil"] = m_purify_sigil;
+	d["clue_mask"] = static_cast<int>(m_clue_mask);
 	return d;
 }
 
@@ -6304,6 +6325,7 @@ bool MagicGame::save_game(const String &path) {
 	root["fate_clues"] = m_fate_clues;
 	root["abyss_contract"] = m_abyss_contract;
 	root["purify_sigil"] = m_purify_sigil;
+	root["clue_mask"] = static_cast<int>(m_clue_mask);
 	{
 		Array used_arr;
 		for (int f = 0; f < mt::MAX_FLOOR; ++f) {
@@ -6435,6 +6457,10 @@ bool MagicGame::load_game(const String &path) {
 	m_fate_clues = static_cast<int>(root.get("fate_clues", 0));
 	m_abyss_contract = static_cast<int>(root.get("abyss_contract", 0));
 	m_purify_sigil = static_cast<bool>(root.get("purify_sigil", m_fate_clues >= 5));
+	{
+		const int fallback_mask = m_fate_clues > 0 ? ((1 << std::min(6, m_fate_clues)) - 1) : 0;
+		m_clue_mask = static_cast<uint8_t>(static_cast<int>(root.get("clue_mask", fallback_mask)) & 0x3F);
+	}
 	{
 		const Array used_arr = root.get("fate_used", Array());
 		for (int f = 0; f < used_arr.size() && f < mt::MAX_FLOOR; ++f) {

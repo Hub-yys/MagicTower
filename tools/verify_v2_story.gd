@@ -86,6 +86,14 @@ func _run() -> void:
 	_ok(unlock_ok, "前3条显示真实记忆文本，后3条锁定为「尚未寻回」占位")
 	_ok(int(mem.get("abyss_contract", 0)) == 1 and not bool(mem.get("purify_sigil", true)),
 		"档案同时反映深渊契约1层、尚未持有净化圣印")
+	# 实际来源章节写位掩码：在第5章黄门只解锁第5条，不再错开前N条
+	var gm: Object = ClassDB.instantiate("MagicGame")
+	gm.reset()
+	gm.fate_add_progress(1, 0, 5)
+	var mem5: Dictionary = gm.get_memory_fragments()
+	var e5: Array = mem5.get("entries", [])
+	_ok(int(mem5.get("unlocked", 0)) == 1 and bool((e5[4] as Dictionary).unlocked) and not bool((e5[0] as Dictionary).unlocked),
+		"第5章取得的残片只解锁「鲸骨王庭遗言」，不会错解锁第1条")
 	main._dialogue.close()
 	main._api.fate_add_progress(3, 1)
 	main.call("_open_memory_archive")
