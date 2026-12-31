@@ -21,6 +21,16 @@ var _stats_box: VBoxContainer
 var _btn_restart: Button
 var _mode := ""
 var _s := 1.0
+var _ending_id := ""
+var _ending_color := Color.WHITE
+var _ending_art: Control = null
+
+
+class EndingArt extends Control:
+	var host: Control = null
+	func _draw() -> void:
+		if host != null and host.has_method("_draw_ending_art"):
+			host.call("_draw_ending_art", self)
 
 
 func _ready() -> void:
@@ -35,6 +45,12 @@ func _build() -> void:
 
 	_scrim = UiKit.make_scrim(vp, 0.78)
 	add_child(_scrim)
+	# Phase5 结局专属程序化徽记画面：在暗幕之上、结算卡之下绘制。
+	_ending_art = EndingArt.new()
+	_ending_art.host = self
+	_ending_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ending_art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_ending_art)
 
 	var card_w := 520.0 * _s
 	var card_h := 480.0 * _s
@@ -159,6 +175,10 @@ func show_result(mode: String, stats: Dictionary, ending: Dictionary = {}) -> vo
 	if _chrome != null:
 		_chrome.accent = accent
 		_chrome.queue_redraw()
+	_ending_id = String(ending.get("id", "")) if mode == "victory" else ""
+	_ending_color = accent
+	if _ending_art != null:
+		_ending_art.queue_redraw()
 
 	_rebuild_stats(stats)
 
@@ -177,6 +197,87 @@ func show_result(mode: String, stats: Dictionary, ending: Dictionary = {}) -> vo
 func hide_result() -> void:
 	visible = false
 	_mode = ""
+	_ending_id = ""
+	if _ending_art != null:
+		_ending_art.queue_redraw()
+
+
+## 四种结局各自的程序化图文徽记：不依赖外部 CG 素材，由主题色 + 象征图形构成。
+func _draw_ending_art(c: Control) -> void:
+	if _ending_id.is_empty() or c == null:
+		return
+	var vp: Vector2 = c.size
+	if vp.x < 300.0 or vp.y < 300.0:
+		return
+	var col: Color = _ending_color
+	var r: float = minf(vp.x, vp.y) * 0.115
+	var ly: float = vp.y * 0.34
+	var lx: float = maxf(vp.x * 0.15, 140.0)
+	var rx: float = vp.x - lx
+	# 背景光晕与散落微粒
+	for side in [lx, rx]:
+		c.draw_circle(Vector2(side, ly), r * 1.65, Color(col.r, col.g, col.b, 0.055))
+		c.draw_arc(Vector2(side, ly), r * 1.42, 0.0, TAU, 64, Color(col.r, col.g, col.b, 0.26), 2.0, true)
+		for k in 12:
+			var a: float = float(k) * TAU / 12.0 + 0.2
+			var rr: float = r * (1.72 + 0.16 * float(k % 3))
+			c.draw_circle(Vector2(side, ly) + Vector2(cos(a), sin(a)) * rr, 2.4, Color(col.r, col.g, col.b, 0.48))
+	_draw_end_emblem(c, Vector2(lx, ly), r, col)
+	_draw_end_emblem(c, Vector2(rx, ly), r * 0.86, col)
+
+
+func _draw_end_emblem(c: Control, pos: Vector2, r: float, col: Color) -> void:
+	var hi := Color(col.r * 0.45 + 0.55, col.g * 0.45 + 0.55, col.b * 0.45 + 0.55, 0.94)
+	match _ending_id:
+		"surface":
+			# 日出海面：半轮金日 + 海平线 + 上升光束
+			c.draw_arc(pos + Vector2(0, r * 0.22), r * 0.58, PI, TAU, 36, hi, r * 0.10, true)
+			for k in 5:
+				var a: float = PI + float(k + 1) * PI / 6.0
+				c.draw_line(pos + Vector2(0, r * 0.22) + Vector2(cos(a), sin(a)) * r * 0.78,
+					pos + Vector2(0, r * 0.22) + Vector2(cos(a), sin(a)) * r * 1.10, Color(hi.r, hi.g, hi.b, 0.74), 4.0, true)
+			for k in 3:
+				var yy: float = r * 0.28 + float(k) * r * 0.20
+				c.draw_polyline(PackedVector2Array([pos + Vector2(-r * 0.85, yy), pos + Vector2(-r * 0.35, yy - 7), pos + Vector2(0, yy), pos + Vector2(r * 0.35, yy + 7), pos + Vector2(r * 0.85, yy)]),
+					Color(col.r, col.g, col.b, 0.78 - float(k) * 0.14), 4.0, true)
+		"new_king":
+			# 潮核王冠：三尖冠 + 中央潮核菱形
+			var pts := PackedVector2Array([pos + Vector2(-r * 0.72, r * 0.38), pos + Vector2(-r * 0.82, -r * 0.42),
+				pos + Vector2(-r * 0.36, -r * 0.08), pos + Vector2(0, -r * 0.68), pos + Vector2(r * 0.36, -r * 0.08),
+				pos + Vector2(r * 0.82, -r * 0.42), pos + Vector2(r * 0.72, r * 0.38)])
+			c.draw_colored_polygon(pts, Color(col.r, col.g, col.b, 0.24))
+			c.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[6], pts[0]]), hi, r * 0.075, true)
+			c.draw_colored_polygon(PackedVector2Array([pos + Vector2(0, -r * 0.22), pos + Vector2(r * 0.16, 0), pos + Vector2(0, r * 0.22), pos + Vector2(-r * 0.16, 0)]), hi)
+			c.draw_line(pos + Vector2(-r * 0.68, r * 0.23), pos + Vector2(r * 0.68, r * 0.23), Color(hi.r, hi.g, hi.b, 0.84), r * 0.06, true)
+		"tide_reborn":
+			# 潮汐新生：向心漩涡 + 三枚潮纹
+			for k in 4:
+				var rr: float = r * (0.32 + float(k) * 0.22)
+				var start: float = float(k) * 1.15 - 0.6
+				c.draw_arc(pos, rr, start, start + PI * 1.48, 34, Color(hi.r, hi.g, hi.b, 0.92 - float(k) * 0.13), r * 0.065, true)
+			c.draw_circle(pos, r * 0.14, hi)
+			for k in 3:
+				var yy2: float = r * (0.82 + float(k) * 0.14)
+				c.draw_polyline(PackedVector2Array([pos + Vector2(-r * 0.62, yy2), pos + Vector2(-r * 0.2, yy2 - 6), pos + Vector2(0, yy2), pos + Vector2(r * 0.2, yy2 + 6), pos + Vector2(r * 0.62, yy2)]),
+					Color(col.r, col.g, col.b, 0.76 - float(k) * 0.18), 3.5, true)
+		"abyss_whisper":
+			# 黑潮之眼：眼形轮廓 + 紫瞳 + 向下缠绕的触丝
+			var eye := PackedVector2Array()
+			for k in 21:
+				var t: float = float(k) / 20.0
+				eye.append(pos + Vector2(lerpf(-r, r, t), -sin(t * PI) * r * 0.40))
+			for k in 21:
+				var t2: float = float(k) / 20.0
+				eye.append(pos + Vector2(lerpf(r, -r, t2), sin(t2 * PI) * r * 0.40))
+			c.draw_polyline(eye, hi, r * 0.075, true)
+			c.draw_circle(pos, r * 0.31, Color(0.10, 0.03, 0.18, 0.94))
+			c.draw_arc(pos, r * 0.31, 0.0, TAU, 32, hi, r * 0.07, true)
+			c.draw_circle(pos, r * 0.13, Color(0.84, 0.54, 1.0, 0.98))
+			for k in 5:
+				var bx: float = lerpf(-r * 0.72, r * 0.72, float(k) / 4.0)
+				var pts2 := PackedVector2Array([pos + Vector2(bx, r * 0.42), pos + Vector2(bx + r * 0.10, r * 0.62),
+					pos + Vector2(bx - r * 0.08, r * 0.82), pos + Vector2(bx + r * 0.05, r * 1.03)])
+				c.draw_polyline(pts2, Color(col.r, col.g, col.b, 0.72), r * 0.05, true)
 
 
 func _rebuild_stats(stats: Dictionary) -> void:

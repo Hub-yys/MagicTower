@@ -72,6 +72,8 @@ func _run() -> void:
 	_ok(bool(es.visible) and es._title.text == "潮汐新生", "主线胜利：结局画面标题=潮汐新生（实际 %s）" % es._title.text)
 	_ok(es._badge.text.contains("真结局") and es._subtitle.text.contains("记忆残片"),
 		"结局画面徽标/说明来自 C++ 结局数据")
+	_ok(es._ending_id == "tide_reborn" and es._ending_art != null,
+		"真结局切换为专属程序化潮汐徽记画面（EndingArt 已装挂）")
 	_ok(bool(main._api.get_fate_progress().get("purify_sigil", false)), "主线真结局进度已持有净化圣印")
 	var stat_texts: Array = []
 	for row_h in es._stats_box.get_children():
@@ -85,6 +87,7 @@ func _run() -> void:
 	main.call("_show_end", "dead")
 	await _wait(0.15)
 	_ok(es._title.text == "你 倒 下 了" and es._badge.text.contains("沉 眠"), "失败画面不被胜利结局文案覆盖")
+	_ok(es._ending_id == "", "失败画面不显示任何结局专属徽记")
 	print("V2ENDINGS_ASSERTIONS=%d" % checks)
 	print("V2ENDINGS_RESULT=", "PASS" if fails == 0 else "FAIL")
 	quit(0 if fails == 0 else 1)
