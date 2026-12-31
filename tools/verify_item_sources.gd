@@ -181,17 +181,24 @@ func _run() -> void:
 		"回城卷轴": [12, Vector2i(0, 4)],
 	}
 	for nm in need_buy:
+		# 2.0 起枪系重命名为「骨刺三叉戟」；商店/地图旧键仍显示骨刺长矛，
+		# 进背包后的权威物品名随 Phase 2 武器库更新。其余名称不变。
+		var bag_name: String = "骨刺三叉戟" if nm == "骨刺长矛" else nm
 		var has_it := false
 		for it in stash:
-			if String(it.get("name", "")) == nm:
+			if String(it.get("name", "")) == bag_name:
 				has_it = true
-		_ok(has_it, "买到后进背包：%s" % nm)
+		_ok(has_it, "买到后进背包：%s" % bag_name)
 		if has_it:
 			var bid := int(want_place[nm][0])
 			var pos: Vector2i = want_place[nm][1]
 			var rr: Dictionary = g.place_book_item(bid, pos.x, pos.y)
 			_ok(bool(rr.get("ok", false)), "%s 可摆上书页（book_id=%d @ %s）：%s" % [
 				nm, bid, str(pos), String(rr.get("reason", rr.get("type", "ok")))])
+			# 2.0 Phase2：飞刀系与枪系不能混放。本测试目的是验证「每件都能单独摆上去」，
+			# 所以测完首件飞刀后收回，给下一件枪系让出流派锁；跨流派拒绝由专门测试覆盖。
+			if bool(rr.get("ok", false)) and nm == "淬毒短匕":
+				g.remove_book_item(0)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	print("ITEMSOURCES_ASSERTIONS=%d" % checks)
 	print("ITEMSOURCES_RESULT=", "PASS" if fails == 0 else "FAIL")

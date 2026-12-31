@@ -18,8 +18,11 @@ signal died(enemy: EnemyActor)
 signal melee_strike_landed(enemy: EnemyActor, world_pos: Vector2, radius: float, damage: int, is_cone: bool, cone_dir: Vector2, cone_half_angle: float)
 signal projectile_fired(spec: Dictionary)
 signal inspected(enemy: EnemyActor)
+signal boss_phase_changed(enemy: EnemyActor, phase: int)
+signal summon_requested(owner: EnemyActor)
+signal support_cast(enemy: EnemyActor)
 
-enum AiArchetype { HUNTER, KITER, BRUTE }
+enum AiArchetype { HUNTER, KITER, BRUTE, SUPPORT, SUMMONER }
 enum AiState { WANDER, CHASE, WINDUP, RECOVER }
 
 var monster_id: int = 0
@@ -33,6 +36,8 @@ var def: int = 0
 var gold_reward: int = 10
 var exp_reward: int = 8
 var is_boss: bool = false
+## Boss 血量阶段：1=满血，2=≤66%，3=≤33%；阶段切换会重置出手冷却并强化弹幕。
+var boss_phase: int = 1
 var atk_speed: float = 1.0
 
 var archetype: AiArchetype = AiArchetype.HUNTER
@@ -68,6 +73,11 @@ var _aggroed: bool = false
 var _hovered: bool = false
 var _dead: bool = false
 var _boss_phase_toggle: int = 0
+## 辅助/召唤型专属状态
+var shield: int = 0
+var _support_cd: float = 1.6
+var _summon_cd: float = 3.2
+var _haste_t: float = 0.0
 
 var _tex: Texture2D = null
 var _draw_radius: float = 34.0
@@ -107,6 +117,21 @@ func _classify_archetype() -> void:
 		_move_speed = 138.0
 		_aggro_range = 820.0
 		_attack_range = 175.0
+		return
+
+	# Phase3 辅助/召唤：旧怪池里的「海皇侍从」负责给同伴加护盾与急速，
+	# 「引魂灯笼鱼」负责周期召唤小水母；普通怪保持原三型。
+	if low.find("侍从") >= 0 or low.find("歌姬") >= 0 or low.find("siren") >= 0:
+		archetype = AiArchetype.SUPPORT
+		_move_speed = 154.0
+		_aggro_range = 650.0
+		_attack_range = 0.0
+		return
+	if low.find("灯笼") >= 0 or low.find("祭司") >= 0 or low.find("summon") >= 0:
+		archetype = AiArchetype.SUMMONER
+		_move_speed = 142.0
+		_aggro_range = 660.0
+		_attack_range = 0.0
 		return
 
 	if low.find("bat") >= 0 or low.find("mage") >= 0 or low.find("wizard") >= 0 \
@@ -165,6 +190,10 @@ func get_inspect_dict() -> Dictionary:
 		arch_zh = "远程风筝"
 	elif archetype == AiArchetype.BRUTE:
 		arch_zh = "重装震击" if not is_boss else "区域首领"
+	elif archetype == AiArchetype.SUPPORT:
+		arch_zh = "辅助祭司 · 护盾/急速"
+	elif archetype == AiArchetype.SUMMONER:
+		arch_zh = "召唤灯笼 · 周期唤灵"
 	return {
 		"id": monster_id,
 		"name": monster_name,
@@ -187,6 +216,11 @@ func take_damage(raw_dmg: int, pierce_def: bool, knock_dir: Vector2, knock_mult:
 		return 0
 	var eff_def: int = 0 if pierce_def else (def / 2)
 	var dealt: int = maxi(4, raw_dmg - eff_def)
+	if shield > 0:
+		var absorbed: int = mini(shield, dealt)
+		shield -= absorbed
+		dealt -= absorbed
+	var shield_absorbed: bool = dealt <= 0 and shield >= 0
 	hp = maxi(0, hp - dealt)
 	_aggroed = true
 	_hit_flash_t = 0.16
@@ -196,8 +230,31 @@ func take_damage(raw_dmg: int, pierce_def: bool, knock_dir: Vector2, knock_mult:
 	if hp <= 0:
 		_dead = true
 		died.emit(self)
+	elif is_boss:
+		var ratio := float(hp) / float(maxi(1, max_hp))
+		var next_phase: int = 1
+		if ratio <= 0.33:
+			next_phase = 3
+		elif ratio <= 0.66:
+			next_phase = 2
+		if next_phase > boss_phase:
+			boss_phase = next_phase
+			# 转阶段：中断当前后摇/蓄力并更快进入下一轮技能，给玩家清晰节奏变化。
+			_attack_cd = 0.0
+			_recover_t = 0.0
+			if state != AiState.WANDER:
+				state = AiState.CHASE
+			boss_phase_changed.emit(self, boss_phase)
 	queue_redraw()
-	return dealt
+	return dealt if not shield_absorbed else 0
+
+
+func grant_support(shield_amount: int, haste_seconds: float) -> void:
+	if _dead:
+		return
+	shield = maxi(shield, shield_amount)
+	_haste_t = maxf(_haste_t, haste_seconds)
+	queue_redraw()
 
 
 func apply_slow(duration: float) -> void:
@@ -227,6 +284,32 @@ func _physics_process(delta: float) -> void:
 		_slow_t = maxf(0.0, _slow_t - dt)
 	if _attack_cd > 0.0:
 		_attack_cd = maxf(0.0, _attack_cd - dt)
+	if _haste_t > 0.0:
+		_haste_t = maxf(0.0, _haste_t - dt)
+	# ---- Phase3：辅助祭司给附近友军套盾+急速；召唤灯笼周期请求唤灵 ----
+	if archetype == AiArchetype.SUPPORT and not paused and _aggroed:
+		_support_cd -= dt
+		if _support_cd <= 0.0:
+			_support_cd = 3.4
+			var gave := false
+			if _peers_provider.is_valid():
+				var peers: Variant = _peers_provider.call()
+				if typeof(peers) == TYPE_ARRAY:
+					for mate in peers:
+						if not (mate is EnemyActor) or mate == self or not is_instance_valid(mate):
+							continue
+						var ma: EnemyActor = mate as EnemyActor
+						if not ma.is_alive() or ma.global_position.distance_to(global_position) > 360.0:
+							continue
+						ma.grant_support(maxi(8, int(float(ma.max_hp) * 0.14)), 3.2)
+						gave = true
+			if gave:
+				support_cast.emit(self)
+	elif archetype == AiArchetype.SUMMONER and not paused and _aggroed:
+		_summon_cd -= dt
+		if _summon_cd <= 0.0:
+			_summon_cd = 8.5
+			summon_requested.emit(self)
 	_knockback = _knockback.move_toward(Vector2.ZERO, 960.0 * dt)
 
 	var player_valid: bool = _player_ref != null and is_instance_valid(_player_ref)
@@ -299,6 +382,15 @@ func _step_wander(dt: float) -> Vector2:
 func _step_chase(_dt: float, to_player: Vector2, dist: float) -> Vector2:
 	var dir_p: Vector2 = to_player.normalized() if dist > 1.0 else Vector2.RIGHT
 
+	if archetype == AiArchetype.SUPPORT or archetype == AiArchetype.SUMMONER:
+		# 辅助/召唤绝不贴近肉搏：保持在队伍中后方 250~430px，距离过近后撤、过远前压。
+		_aggroed = true
+		if dist < 255.0:
+			return (-dir_p + dir_p.orthogonal() * (0.5 * _flank_sign)).normalized() * (_move_speed * 0.92)
+		if dist > 440.0:
+			return dir_p * _move_speed
+		return dir_p.orthogonal() * (_move_speed * 0.62 * _flank_sign)
+
 	if archetype == AiArchetype.KITER:
 		# 远程风筝：太近则后撤，适中距离侧移拉扯并蓄力射击，太远则前压
 		if _attack_cd <= 0.0 and dist <= _attack_range and dist >= 110.0:
@@ -339,12 +431,18 @@ func _begin_windup(kind: String, dir: Vector2, dur: float, radius: float) -> voi
 	_attack_kind = kind
 	_attack_dir = dir.normalized() if dir.length_squared() > 0.01 else Vector2.RIGHT
 	_windup_t = 0.0
-	_windup_dur = dur / clampf(atk_speed, 0.75, 1.55)
+	var phase_haste: float = 1.0 + 0.14 * float(maxi(0, boss_phase - 1)) if is_boss else 1.0
+	if _haste_t > 0.0:
+		phase_haste *= 1.25
+	_windup_dur = dur / (clampf(atk_speed, 0.75, 1.55) * phase_haste)
 	_attack_radius = radius
 
 
 func _execute_attack() -> void:
-	var base_cd: float = (1.35 if archetype == AiArchetype.HUNTER else 1.75) / clampf(atk_speed, 0.75, 1.55)
+	var phase_haste2: float = 1.0 + 0.20 * float(maxi(0, boss_phase - 1)) if is_boss else 1.0
+	if _haste_t > 0.0:
+		phase_haste2 *= 1.25
+	var base_cd: float = (1.35 if archetype == AiArchetype.HUNTER else 1.75) / (clampf(atk_speed, 0.75, 1.55) * phase_haste2)
 	_attack_cd = base_cd
 
 	match _attack_kind:
@@ -355,7 +453,7 @@ func _execute_attack() -> void:
 		"aoe_slam":
 			melee_strike_landed.emit(self, global_position, _attack_radius, int(round(float(atk) * 1.15)), false, _attack_dir, PI)
 		"ranged_orb":
-			var count: int = 3 if is_boss else 1
+			var count: int = (3 + maxi(0, boss_phase - 1)) if is_boss else 1
 			for i in range(count):
 				var ang: float = (float(i) - float(count - 1) * 0.5) * 0.28
 				var d: Vector2 = _attack_dir.rotated(ang)
@@ -372,7 +470,8 @@ func _execute_attack() -> void:
 					"source_name": monster_name,
 				})
 		"boss_ring":
-			var spokes: int = 8
+			var spokes: int = 8 + maxi(0, boss_phase - 1) * 4
+			var ring_speed: float = 300.0 + float(maxi(0, boss_phase - 1)) * 28.0
 			var base_ang: float = _attack_dir.angle()
 			for i in range(spokes):
 				var d: Vector2 = Vector2.RIGHT.rotated(base_ang + float(i) * (TAU / float(spokes)))
@@ -381,13 +480,29 @@ func _execute_attack() -> void:
 					"style": "enemy_orb",
 					"origin": global_position + d * 36.0,
 					"dir": d,
-					"speed": 300.0,
+					"speed": ring_speed,
 					"damage": atk,
 					"radius": 14.0,
 					"lifetime": 2.6,
 					"tint": Color(1.0, 0.24, 0.52, 1.0),
 					"source_name": monster_name,
 				})
+			# 最终首领专属：第3阶段追加一圈交错偏移的寒潮副环（8发），形成双环夹击。
+			if monster_id == 81 and boss_phase >= 3:
+				for i in range(8):
+					var d2: Vector2 = Vector2.RIGHT.rotated(base_ang + (float(i) + 0.5) * (TAU / 8.0))
+					projectile_fired.emit({
+						"from_player": false,
+						"style": "enemy_orb",
+						"origin": global_position + d2 * 36.0,
+						"dir": d2,
+						"speed": 248.0,
+						"damage": maxi(1, int(round(float(atk) * 0.82))),
+						"radius": 12.0,
+						"lifetime": 2.9,
+						"tint": Color(0.42, 0.84, 1.0, 1.0),
+						"source_name": monster_name,
+					})
 
 
 func _separation_force() -> Vector2:
@@ -450,6 +565,15 @@ func _draw() -> void:
 	draw_rect(Rect2(-bar_w * 0.5 - 1.0, bar_y - 1.0, bar_w + 2.0, bar_h + 2.0), Color(0.02, 0.07, 0.11, 0.85))
 	var fill_col := Color(0.95, 0.28, 0.36, 0.96) if is_boss else Color(0.94, 0.40, 0.38, 0.92)
 	draw_rect(Rect2(-bar_w * 0.5, bar_y, bar_w * ratio, bar_h), fill_col)
+	# Phase3：辅助祭司给的护盾（青蓝外环）与急速（金色小刻印）
+	if shield > 0:
+		var pulse2: float = 0.55 + 0.35 * sin(_bob_t * 5.0)
+		draw_arc(Vector2.ZERO, _draw_radius + 8.0, 0.0, TAU, 28, Color(0.38, 0.86, 1.0, pulse2), 3.0, true)
+		draw_rect(Rect2(-bar_w * 0.5, bar_y - 7.0, bar_w, 4.0), Color(0.02, 0.08, 0.12, 0.9))
+		draw_rect(Rect2(-bar_w * 0.5, bar_y - 7.0, min(bar_w, float(shield) / maxf(1.0, float(max_hp) * 0.14) * bar_w), 4.0),
+			Color(0.40, 0.88, 1.0, 0.96))
+	if _haste_t > 0.0:
+		draw_circle(Vector2(_draw_radius * 0.62, -_draw_radius * 0.62), 4.5, Color(1.0, 0.86, 0.36, 0.9))
 
 
 func _draw_telegraph() -> void:

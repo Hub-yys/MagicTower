@@ -280,6 +280,13 @@ void MagicGame::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("rt_interact_cell", "cell_x", "cell_y"), &MagicGame::rt_interact_cell);
 	ClassDB::bind_method(D_METHOD("rt_get_monster_def", "monster_id"), &MagicGame::rt_get_monster_def);
 	ClassDB::bind_method(D_METHOD("rt_grant_item", "item_id", "grade"), &MagicGame::rt_grant_item, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("rt_altar_bargain", "mode"), &MagicGame::rt_altar_bargain, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("get_fate_progress"), &MagicGame::get_fate_progress);
+	ClassDB::bind_method(D_METHOD("fate_mark_used", "floor_no", "door_id"), &MagicGame::fate_mark_used);
+	ClassDB::bind_method(D_METHOD("fate_add_progress", "clue_delta", "contract_delta"), &MagicGame::fate_add_progress);
+	ClassDB::bind_method(D_METHOD("get_ending_info"), &MagicGame::get_ending_info);
+	ClassDB::bind_method(D_METHOD("get_chapter_story", "chapter"), &MagicGame::get_chapter_story);
+	ClassDB::bind_method(D_METHOD("get_memory_fragments"), &MagicGame::get_memory_fragments);
 
 	ClassDB::bind_method(D_METHOD("save_game", "path"), &MagicGame::save_game);
 	ClassDB::bind_method(D_METHOD("load_game", "path"), &MagicGame::load_game);
@@ -386,6 +393,12 @@ void MagicGame::reset() {
 	m_exp = mt::INIT_EXP;
 	m_level = mt::INIT_LEVEL;
 	m_cost_bonus = 0;
+	m_fate_clues = 0;
+	m_abyss_contract = 0;
+	m_purify_sigil = false;
+	for (int f = 0; f < mt::MAX_FLOOR; ++f) {
+		m_fate_used[f] = 0;
+	}
 	m_key_yellow = mt::INIT_KEY_YELLOW;
 	m_key_blue = mt::INIT_KEY_BLUE;
 	m_key_red = mt::INIT_KEY_RED;
@@ -638,6 +651,60 @@ Dictionary MagicGame::get_mechanism_info() const {
 	d["bone_fury"] = has_bone_fury;
 	d["bone_revive"] = has_bone_revive;
 	d["active_bones"] = active_bones;
+	return d;
+}
+
+Dictionary MagicGame::get_chapter_story(int chapter) const {
+	static const char *titles[6] = {
+		"潮汐浅层 · 苏醒与试炼", "珊瑚回廊 · 失落的誓约", "沉船墓场 · 陆地的来客",
+		"深渊裂谷 · 双生守卫的悲歌", "鲸骨王庭 · 汐铃的身世", "海皇王座 · 终焉抉择"
+	};
+	static const char *mentors[6] = {"沧翁", "珊瑚工匠", "幽灵船长", "裂谷双子", "海皇残影", "深渊鮟鱇·堕落海皇"};
+	static const char *texts[6] = {
+		"老海龟沧翁在浅窟醒来：「汐铃，你终于醒了。海面已经百年不见阳光。带上这本《潮汐手札》，沿着旧航路向上走吧。第一份残破日志被人锁在黄色门后。」",
+		"海族工匠的密信写着：「黑潮并非天灾，珊瑚只是被某种意志唤醒的守卫。」回廊里的珊瑚机关与门纹路相同，学会绕行、开启中央捷径。",
+		"人类船长的日记：「陆地曾派舰队强夺潮核。」腐木甲板下埋着亡灵水手的执念，也藏着通往船长室的暗门与未沉没的真相。",
+		"裂谷热泉喷涌，两位守卫一冷一烈、永世对峙。石刻揭示：海皇为封住黑潮、免陆海同归于尽，自愿令圣塔沉入海渊。",
+		"鲸骨圣殿中，汐铃发现围裙上的小鲸鱼徽记——那是海皇亲手所绣。你并非普通侍女，而是海皇以最后纯净灵力保留的「潮核容器」。",
+		"被黑潮吞噬的海皇仍在王座压制灾厄。集齐记忆与净化圣印，或携深渊契约走向不同终局：浮出海面、新王登基、潮汐新生，或黑潮低语。"
+	};
+	Dictionary d;
+	int idx = std::max(1, std::min(6, chapter)) - 1;
+	d["chapter"] = idx + 1;
+	d["title"] = zh(titles[idx]);
+	d["speaker"] = zh(mentors[idx]);
+	d["text"] = zh(texts[idx]);
+	return d;
+}
+
+Dictionary MagicGame::get_memory_fragments() const {
+	static const char *names[6] = {
+		"残破航海日志 · 无光之海", "海族工匠密信 · 珊瑚之约", "人类船长日记 · 陆地来客",
+		"裂谷石刻 · 自愿沉塔", "鲸骨王庭遗言 · 潮核容器", "潮核回响 · 终焉抉择"
+	};
+	static const char *texts[6] = {
+		"潮汐浅层残页：海面已百年不见阳光，旧航路图上有一扇黄色门。",
+		"珊瑚密信：这些珊瑚不是天灾——它们是被某种意志唤醒的守卫。",
+		"船长日记：陆地舰队曾想强夺潮核，从此深海不再迎接来客。",
+		"裂谷石刻：海皇为封住黑潮、护住陆海，自愿令圣塔沉入海渊。",
+		"王庭遗言：汐铃，你围裙上的小鲸鱼，是海皇亲手为你绣下的护身符。",
+		"潮核回响：被黑潮吞噬的海皇仍在王座深处压制灾厄，等待最后抉择。",
+	};
+	Array entries;
+	for (int i = 0; i < 6; ++i) {
+		Dictionary e;
+		e["index"] = i + 1;
+		e["title"] = zh(names[i]);
+		e["unlocked"] = i < m_fate_clues;
+		e["text"] = (i < m_fate_clues) ? zh(texts[i]) : zh("尚未寻回的记忆残片。推开黄色线索门，让潮汐手札记起这段真相。");
+		entries.push_back(e);
+	}
+	Dictionary d;
+	d["clues"] = m_fate_clues;
+	d["unlocked"] = std::max(0, std::min(6, m_fate_clues));
+	d["purify_sigil"] = m_purify_sigil;
+	d["abyss_contract"] = m_abyss_contract;
+	d["entries"] = entries;
 	return d;
 }
 
@@ -1350,6 +1417,128 @@ Dictionary MagicGame::make_result(const char *type, bool ok) const {
 	d["type"] = zh(type);
 	d["log"] = m_action_logs;
 	d["stats"] = stats_dict();
+	return d;
+}
+
+// ---- 2.0 Phase3：紫色潮汐祭坛（等价交换：生命上限 → 武器 Cost）---------
+Dictionary MagicGame::rt_altar_bargain(int mode) {
+	clear_action_logs();
+	if (m_victory || is_game_over()) {
+		return make_result("none", false);
+	}
+	if (mode == 1) {
+		// 金币献礼：180 金币换 1 枚高阶升阶材料「炽血珊瑚」，背包满/金币不足时原样拒绝。
+		const int price = 180;
+		if (m_gold < price) {
+			Dictionary no = make_result("altar_fail", false);
+			no["reason"] = zh("金币不足：潮汐祭坛需要 180 金币。");
+			no["gold"] = m_gold;
+			return no;
+		}
+		int slot = -1;
+		if (!bag_add(mt::ITEM_UP_RED, 1, &slot)) {
+			Dictionary no = make_result("altar_fail", false);
+			no["reason"] = zh("背包已满，潮汐祭坛无法交付炽血珊瑚。");
+			return no;
+		}
+		m_gold -= price;
+		push_log(zh("潮汐祭坛收下180金币，赐予高阶升阶材料「炽血珊瑚」。"));
+		Dictionary d = make_result("altar_craft", true);
+		d["gold_spent"] = price;
+		d["item_id"] = mt::ITEM_UP_RED;
+		d["slot"] = slot;
+		d["stats"] = stats_dict();
+		return d;
+	}
+	const int loss = std::max(1, m_max_hp / 5);
+	m_max_hp = std::max(1, m_max_hp - loss);
+	if (m_hp > m_max_hp) {
+		m_hp = m_max_hp;
+	}
+	m_cost_bonus += 2;
+	push_log(zh("潮汐祭坛收下了一份生命上限，赐予武器 Cost +2。"));
+	Dictionary d = make_result("altar_bargain", true);
+	d["hp_loss"] = loss;
+	d["cost_bonus"] = m_cost_bonus;
+	d["stats"] = stats_dict();
+	return d;
+}
+
+
+// ---- 2.0 Phase3：命运门持久化进度 -------------------------------------
+Dictionary MagicGame::get_fate_progress() const {
+	Dictionary d;
+	d["clues"] = m_fate_clues;
+	d["abyss_contract"] = m_abyss_contract;
+	d["purify_sigil"] = m_purify_sigil;
+	d["used_mask"] = m_floor >= 1 && m_floor <= mt::MAX_FLOOR
+			? static_cast<int>(m_fate_used[m_floor - 1]) : 0;
+	Array used;
+	for (int f = 0; f < mt::MAX_FLOOR; ++f) {
+		used.push_back(static_cast<int>(m_fate_used[f]));
+	}
+	d["used_all"] = used;
+	return d;
+}
+
+
+Dictionary MagicGame::fate_mark_used(int floor_no, int door_id) {
+	if (floor_no < 1 || floor_no > mt::MAX_FLOOR || door_id < 0 || door_id > 6) {
+		return make_result("none", false);
+	}
+	m_fate_used[floor_no - 1] |= static_cast<uint8_t>(1u << door_id);
+	Dictionary d = make_result("fate_used", true);
+	d["used_mask"] = static_cast<int>(m_fate_used[floor_no - 1]);
+	return d;
+}
+
+
+Dictionary MagicGame::fate_add_progress(int clue_delta, int contract_delta) {
+	m_fate_clues = std::max(0, m_fate_clues + clue_delta);
+	m_abyss_contract = std::max(0, m_abyss_contract + contract_delta);
+	// 五枚记忆残片拼合出「净化圣印」；它只授予一次并永久持有。
+	if (m_fate_clues >= 5) {
+		m_purify_sigil = true;
+	}
+	Dictionary d;
+	d["ok"] = true;
+	d["clues"] = m_fate_clues;
+	d["abyss_contract"] = m_abyss_contract;
+	d["purify_sigil"] = m_purify_sigil;
+	return d;
+}
+
+Dictionary MagicGame::get_ending_info() const {
+	Dictionary d;
+	// 隐藏异变结局优先：深渊契约达到三层，黑潮已经压过净化线索。
+	if (m_abyss_contract >= 3) {
+		d["id"] = "abyss_whisper";
+		d["title"] = zh("黑潮低语");
+		d["badge"] = zh("异变结局 · 深渊契约");
+		d["subtitle"] = zh("你吸收了太多禁忌之力，击败海皇的同时成为了新的深渊主宰。");
+		d["color"] = "#b388ff";
+	} else if (m_fate_clues >= 5 && m_purify_sigil) {
+		d["id"] = "tide_reborn";
+		d["title"] = zh("潮汐新生");
+		d["badge"] = zh("真结局 · 净化黑潮");
+		d["subtitle"] = zh("你唤醒海皇残存的神智，以五枚记忆残片合力净化黑潮，圣塔重新升出海面。");
+		d["color"] = "#7fdfd0";
+	} else if (m_fate_clues >= 3) {
+		d["id"] = "new_king";
+		d["title"] = zh("新王登基");
+		d["badge"] = zh("羁绊结局 · 潮核继承");
+		d["subtitle"] = zh("你读懂了沉塔真相，接过破碎潮核留在王座，以自己的灵力继续镇压黑潮。");
+		d["color"] = "#ffd166";
+	} else {
+		d["id"] = "surface";
+		d["title"] = zh("浮出海面");
+		d["badge"] = zh("普通结局 · 重见天日");
+		d["subtitle"] = zh("你击败了堕落海皇，借上升洋流浮出久违的碧海蓝天；深渊下的黑潮仍在沉睡。");
+		d["color"] = "#7fdfd0";
+	}
+	d["clues"] = m_fate_clues;
+	d["abyss_contract"] = m_abyss_contract;
+	d["purify_sigil"] = m_purify_sigil;
 	return d;
 }
 
@@ -6112,6 +6301,16 @@ bool MagicGame::save_game(const String &path) {
 	root["exp"] = m_exp;
 	root["level"] = m_level;
 	root["cost_bonus"] = m_cost_bonus;
+	root["fate_clues"] = m_fate_clues;
+	root["abyss_contract"] = m_abyss_contract;
+	root["purify_sigil"] = m_purify_sigil;
+	{
+		Array used_arr;
+		for (int f = 0; f < mt::MAX_FLOOR; ++f) {
+			used_arr.push_back(static_cast<int>(m_fate_used[f]));
+		}
+		root["fate_used"] = used_arr;
+	}
 	root["key_yellow"] = m_key_yellow;
 	root["key_blue"] = m_key_blue;
 	root["key_red"] = m_key_red;
@@ -6233,6 +6432,15 @@ bool MagicGame::load_game(const String &path) {
 	m_exp = static_cast<int>(root.get("exp", 0));
 	m_level = static_cast<int>(root.get("level", 1));
 	m_cost_bonus = static_cast<int>(root.get("cost_bonus", 0));
+	m_fate_clues = static_cast<int>(root.get("fate_clues", 0));
+	m_abyss_contract = static_cast<int>(root.get("abyss_contract", 0));
+	m_purify_sigil = static_cast<bool>(root.get("purify_sigil", m_fate_clues >= 5));
+	{
+		const Array used_arr = root.get("fate_used", Array());
+		for (int f = 0; f < used_arr.size() && f < mt::MAX_FLOOR; ++f) {
+			m_fate_used[f] = static_cast<uint8_t>(static_cast<int>(used_arr[f]) & 0x7F);
+		}
+	}
 	m_key_yellow = static_cast<int>(root.get("key_yellow", 0));
 	m_key_blue = static_cast<int>(root.get("key_blue", 0));
 	m_key_red = static_cast<int>(root.get("key_red", 0));

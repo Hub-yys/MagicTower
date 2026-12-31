@@ -492,11 +492,11 @@ func _boot() -> void:
 	_topbar.set_level_label(String(_last_stats.get("level_label", "1-1")))
 	if _realtime_mode:
 		_topbar.set_hint("自由移动  WASD/方向键 · 鲸尾冲刺  Space/Shift · 按住左键  自动索敌攻击\n"
-			+ "交互  E · 自动开火开关  F · 旋转书页/道具  R · 收起/展开书页  Tab/B · 战斗倍速  T")
+			+ "交互  E · 自动开火开关  F · 旋转书页/道具  R · 收起/展开书页  Tab/B · 战斗倍速  T · 记忆手札  C")
 	else:
 		_topbar.set_hint("移动  WASD/方向键 · 交互  Enter · 左键  查看怪物/道具详情\n"
 			+ "右键  空地寻路 / 怪物自动战斗 / 道具合成升阶\n"
-			+ "T  战斗倍速 · R  旋转书页 · B  整理书页")
+		+ "T  战斗倍速 · R  旋转书页 · B  整理书页 · C  记忆手札")
 	_apply_combat_speed_ui()
 	_topbar.visible = not _title_screen
 
@@ -800,6 +800,12 @@ func _on_menu_new_game() -> void:
 	_set_title_screen(false)
 	_boot()
 	_refresh_menu_state()
+	# 2.0 Phase5：实时版新开局先播放第一章开场对话（沧翁引导）。
+	# 旧格子版保持直接开局，避免 legacy 回归/旧玩家流程被打断。
+	if _realtime_mode and _api != null and _api.has_method("get_chapter_story") and _dialogue != null:
+		var prologue: Dictionary = _api.get_chapter_story(1)
+		if not prologue.is_empty():
+			_dialogue.show_dialogue(String(prologue.get("text", "")), String(prologue.get("speaker", "沧翁")))
 
 
 func _on_menu_load_slot(slot: int) -> void:
@@ -1820,6 +1826,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_mute()
 			get_viewport().set_input_as_handled()
 			return
+		if mk.pressed and not mk.echo and mk.keycode == KEY_C and not _title_screen:
+			if not _dialogue.is_open() and not _shop.is_open() and not _craft_overlay_open():
+				_open_memory_archive()
+				get_viewport().set_input_as_handled()
+				return
 
 	# ---- Esc：游戏中弹出暂停菜单（第六十五轮，用户 m08021 需求 2）
 	#
@@ -2376,6 +2387,29 @@ func _toggle_mute() -> void:
 	_log_raw("音效已关闭（再按 M 打开）" if _muted else "音效已打开")
 	if not _muted:
 		_sync_bgm()
+
+
+## Phase5：C 键打开《潮汐手札》记忆残片档案（只读 C++ get_memory_fragments，不复制解锁规则）。
+func _open_memory_archive() -> void:
+	if _api == null or not _api.has_method("get_memory_fragments"):
+		return
+	var data: Dictionary = _api.get_memory_fragments()
+	if data.is_empty():
+		return
+	var lines: Array = []
+	lines.append("记忆残片  %d / 6    深渊契约  %d / 3 层    净化圣印：%s" % [
+		int(data.get("clues", 0)), int(data.get("abyss_contract", 0)),
+		"已持有" if bool(data.get("purify_sigil", false)) else "未持有"])
+	lines.append("")
+	for e in data.get("entries", []):
+		var ed: Dictionary = e
+		if bool(ed.get("unlocked", false)):
+			lines.append("【%d】%s\n%s" % [int(ed.get("index", 0)), String(ed.get("title", "")), String(ed.get("text", ""))])
+		else:
+			lines.append("【%d】？？？  —— 尚未寻回的记忆残片" % int(ed.get("index", 0)))
+		lines.append("")
+	lines.append("（点击对话或按 Enter 关闭回忆 · 再次按 C 可随时翻阅）")
+	_dialogue.show_dialogue("\n".join(lines), "潮汐手札")
 
 
 ## 脚步声：加最小间隔 + 轻微随机音高。
@@ -3121,7 +3155,15 @@ func _show_end(mode: String) -> void:
 	if _api != null:
 		end_stats["level_label"] = _api.get_level_label()
 		end_stats["chapter_name"] = _api.get_chapter_name()
-	_end_screen.show_result(mode, end_stats)
+	var ending: Dictionary = {}
+	if mode == "victory" and _api != null and _api.has_method("get_ending_info"):
+		ending = _api.get_ending_info()
+		end_stats["ending_id"] = String(ending.get("id", ""))
+		end_stats["ending_title"] = String(ending.get("title", ""))
+		end_stats["clues"] = int(ending.get("clues", 0))
+		end_stats["purify_sigil"] = bool(ending.get("purify_sigil", false))
+		end_stats["abyss_contract"] = int(ending.get("abyss_contract", 0))
+	_end_screen.show_result(mode, end_stats, ending)
 
 
 # ================================================================ 工具
@@ -3304,7 +3346,14 @@ func _on_arena_shop_requested(shop_info: Dictionary) -> void:
 
 
 func _on_arena_npc_requested(text: String) -> void:
-	_dialogue.show_dialogue(text, "沧翁")
+	var speaker: String = "沧翁"
+	var body: String = text
+	if text.begins_with("【"):
+		var end_i: int = text.find("】")
+		if end_i > 1:
+			speaker = text.substr(1, end_i - 1)
+			body = text.substr(end_i + 1)
+	_dialogue.show_dialogue(body, speaker)
 
 
 func _on_arena_floor_changed(_new_floor: int) -> void:

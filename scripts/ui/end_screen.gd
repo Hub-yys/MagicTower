@@ -125,17 +125,26 @@ func is_showing() -> bool:
 
 
 ## mode: "dead" | "victory"
-func show_result(mode: String, stats: Dictionary) -> void:
+func show_result(mode: String, stats: Dictionary, ending: Dictionary = {}) -> void:
 	_mode = mode
 	visible = true
 
 	var accent := MtPalette.ACCENT if mode == "victory" else MtPalette.DANGER
 	if mode == "victory":
-		_badge.text = "◆  凯 旋 浮 出 海 面  ◆"
-		_badge.add_theme_color_override("font_color", MtPalette.GOLD)
-		_title.text = "通  关"
-		_title.add_theme_color_override("font_color", MtPalette.ACCENT)
-		_subtitle.text = "你击败了深渊鮟鱇，浮出了海面。"
+		if not ending.is_empty():
+			# 2.0 Phase5：根据线索数/深渊契约在四结局中选一，文案全部来自 C++。
+			accent = Color.from_string(String(ending.get("color", "#7fdfd0")), MtPalette.ACCENT)
+			_badge.text = "◆  %s  ◆" % String(ending.get("badge", "结局"))
+			_badge.add_theme_color_override("font_color", MtPalette.GOLD if String(ending.get("id", "")) != "abyss_whisper" else accent)
+			_title.text = String(ending.get("title", "通  关"))
+			_title.add_theme_color_override("font_color", accent)
+			_subtitle.text = String(ending.get("subtitle", ""))
+		else:
+			_badge.text = "◆  凯 旋 浮 出 海 面  ◆"
+			_badge.add_theme_color_override("font_color", MtPalette.GOLD)
+			_title.text = "通  关"
+			_title.add_theme_color_override("font_color", MtPalette.ACCENT)
+			_subtitle.text = "你击败了深渊鮟鱇，浮出了海面。"
 	else:
 		_badge.text = "◆  沉 眠 于 深 渊  ◆"
 		_badge.add_theme_color_override("font_color", Color(MtPalette.DANGER.r, MtPalette.DANGER.g, MtPalette.DANGER.b, 0.85))
@@ -186,6 +195,12 @@ func _rebuild_stats(stats: Dictionary) -> void:
 		["攻击 / 防御", "%d / %d" % [int(stats.get("atk", 0)), int(stats.get("def", 0))], MtPalette.TEXT],
 		["金币", str(int(stats.get("gold", 0))), MtPalette.GOLD],
 	]
+	if stats.has("clues"):
+		var sigil_txt: String = "已持有" if bool(stats.get("purify_sigil", false)) else "未持有"
+		rows.append(["记忆残片 / 净化圣印", "%d / 6　·　%s" % [int(stats.get("clues", 0)), sigil_txt],
+			MtPalette.ACCENT if bool(stats.get("purify_sigil", false)) else MtPalette.DIM])
+		rows.append(["深渊契约", "%d / 3 层" % int(stats.get("abyss_contract", 0)),
+			Color(0.82, 0.58, 1.0) if int(stats.get("abyss_contract", 0)) > 0 else MtPalette.DIM])
 
 	for row in rows:
 		var h := HBoxContainer.new()

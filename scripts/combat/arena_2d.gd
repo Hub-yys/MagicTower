@@ -49,6 +49,24 @@ var _enemies: Array[EnemyActor] = []
 var _pickups: Array = [] ## [{node: Area2D, cell: Vector2i, type: int, sprite: String, name: String, is_station: bool, bob_phase: float}]
 var _nearby_station: Dictionary = {}
 var _hovered_enemy: EnemyActor = null
+## Phase3 首批：命运门事件（每层红/黑/黄各一扇，可自选是否互动）
+var _fate_doors: Array = []
+var _nearby_fate: Dictionary = {}
+var _fate_clues: int = 0       ## 黄色线索门取得的记忆残片
+var _abyss_contract: int = 0   ## 开启黑色未知门累积的深渊契约层数
+var _trial_active: bool = false ## 蓝·潮汐试炼进行中（30 秒存活挑战）
+var _trial_time: float = 30.0
+const TRIAL_DURATION := 30.0
+var _trial_wave: int = 0
+var _trial_wave_cd: float = 0.0
+const TRIAL_WAVE_TOTAL := 3
+const TRIAL_WAVE_INTERVAL := 9.0
+## Phase4：Boss 层先进入安全整备阶段，Boss 延迟等待玩家通过整备点主动开战。
+var _pending_bosses: Array = []
+var _prep_rec: Dictionary = {}
+var _boss_started: bool = false
+var _boss_arena_active: bool = false
+var _story_chapter_seen: int = 0
 
 ## 世界空间飘字与粒子特效
 var _popups: Array = []
@@ -58,6 +76,8 @@ var _particles: Array = []
 var _plankton: Array = []
 var _ambient_t: float = 0.0
 var _font: Font = null
+var _hud_layer: CanvasLayer = null
+var _hud_control: Control = null
 
 
 ## 世界空间特效渲染层（挂在所有实体之上）
@@ -67,6 +87,14 @@ class ArenaFxOverlay extends Node2D:
 	func _draw() -> void:
 		if host != null:
 			host._draw_world_fx(self)
+
+
+## Phase3：屏幕空间小地图 / 探索进度 HUD（不受 Camera2D 平移影响）
+class ArenaHud extends Control:
+	var host: Arena2D = null
+	func _draw() -> void:
+		if host != null:
+			host._draw_hud(self)
 
 
 func _ready() -> void:
@@ -110,6 +138,17 @@ func _setup_layers() -> void:
 	_fx_overlay.z_index = 30
 	_fx_overlay.host = self
 	add_child(_fx_overlay)
+
+	_hud_layer = CanvasLayer.new()
+	_hud_layer.name = "ArenaHudLayer"
+	_hud_layer.layer = 40
+	add_child(_hud_layer)
+	_hud_control = ArenaHud.new()
+	_hud_control.name = "MinimapProgressHud"
+	_hud_control.host = self
+	_hud_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_control.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_layer.add_child(_hud_control)
 
 
 func _init_plankton() -> void:
@@ -169,6 +208,9 @@ func trigger_dash() -> bool:
 
 
 func trigger_interact() -> bool:
+	if not _paused and not _nearby_fate.is_empty():
+		_activate_fate_door(_nearby_fate)
+		return true
 	if _paused or _nearby_station.is_empty():
 		return false
 	_activate_pickup_or_station(_nearby_station)
@@ -225,10 +267,17 @@ func rebuild_current_floor() -> void:
 		return
 
 	_clear_entities()
+	_pending_bosses.clear()
+	_prep_rec = {}
+	_boss_started = false
+	_boss_arena_active = false
 
 	var stats: Dictionary = api.get_stats()
 	_floor_no = int(api.get_floor())
-	_chapter = clampi(int(stats.get("chapter", 1)), 1, 6)
+	# normalize_stats 是白名单、不含 chapter；章节必须问 get_level_info()（C++ 权威）。
+	_chapter = clampi(int(api.get_level_info().get("chapter", 1)), 1, 6)
+	var prev_story_chapter: int = _story_chapter_seen
+	_story_chapter_seen = _chapter
 
 	_build_tileset_for_chapter(_chapter)
 	_generate_room_layout(_floor_no)
@@ -246,6 +295,13 @@ func rebuild_current_floor() -> void:
 	player.combat_speed_mult = _combat_speed_mult
 
 	_populate_from_cpp_floor(spawn_cell)
+	_spawn_fate_doors(spawn_cell)
+	# 首次进入一个此前未展示的新章节：弹出该章主线对话（C++ get_chapter_story）。
+	# 新开局的第1章不打断战斗教学；只有真正跨章时触发。
+	if prev_story_chapter != 0 and prev_story_chapter != _chapter and api.has_method("get_chapter_story"):
+		var story: Dictionary = api.get_chapter_story(_chapter)
+		if not story.is_empty():
+			npc_requested.emit("【%s】%s" % [String(story.get("speaker", "沧翁")), String(story.get("text", ""))])
 	set_combat_paused(_paused)
 	queue_redraw()
 
@@ -430,8 +486,11 @@ func _populate_from_cpp_floor(spawn_cell: Vector2i) -> void:
 						# 保留当前可能已掉血的 hp
 						if int(mon.get("hp", 0)) > 0:
 							mdef["hp"] = int(mon.get("hp", mdef["hp"]))
-					monsters_to_spawn.append({"def": mdef, "cell": Vector2i(gx, gy)})
-					if not bool(mdef.get("is_boss", false)):
+					if bool(mdef.get("is_boss", false)):
+						# Boss 不在开局混战里出现：先整备，再通过战前整备点开启 Boss 战。
+						_pending_bosses.append({"def": mdef, "cell": Vector2i(gx, gy)})
+					else:
+						monsters_to_spawn.append({"def": mdef, "cell": Vector2i(gx, gy)})
 						fallback_mon_id = mid
 			elif t == 2 or t == 3 or t == 16 or t == 17 or t == 20 \
 					or t == 4 or t == 5 or t == 6 \
@@ -523,6 +582,62 @@ func _populate_from_cpp_floor(spawn_cell: Vector2i) -> void:
 			acell = _find_random_free_cell(rng, used_cells, 8, ARENA_W - 3, 2, ARENA_H - 3, spawn_px, 420.0)
 		used_cells[acell] = true
 		_spawn_enemy(acell, entry["cell"], mdef)
+	if not _pending_bosses.is_empty():
+		_spawn_boss_prep_station(spawn_cell, used_cells)
+
+
+func _spawn_boss_prep_station(spawn_cell: Vector2i, used_cells: Dictionary) -> void:
+	var cell: Vector2i = _find_free_cell_near(spawn_cell + Vector2i(3, -2), used_cells)
+	used_cells[cell] = true
+	_prep_rec = {
+		"node": null, "pos": _cell_center(cell), "cell": Vector2i(-1, -1), "type": 299,
+		"sprite": "chest", "name": "战前整备 · 开启首领战", "is_station": true,
+		"prep_gate": true, "used": false, "bob_phase": 0.0,
+	}
+	_pickups.append(_prep_rec)
+
+
+func _start_deferred_boss_battle(rec: Dictionary) -> void:
+	if _boss_started or _pending_bosses.is_empty():
+		return
+	_boss_started = true
+	rec["used"] = true
+	_remove_world_item(rec)
+	_reshape_boss_arena()
+	var used: Dictionary = {}
+	for entry in _pending_bosses:
+		var c: Vector2i = _find_free_cell_near(Vector2i(ARENA_W - 6, ARENA_H / 2), used)
+		used[c] = true
+		_spawn_enemy(c, entry["cell"], entry["def"])
+	_pending_bosses.clear()
+	_spawn_ring(_cell_center(Vector2i(ARENA_W - 6, ARENA_H / 2)), 30.0, 380.0, Color(1.0, 0.34, 0.32), 0.72)
+	_spawn_popup("深渊首领 · 降临！", _cell_center(Vector2i(ARENA_W - 7, ARENA_H / 2)), Color(1.0, 0.46, 0.36), 30)
+	if player != null:
+		player.shake_camera(10.0, 0.35)
+	sfx_requested.emit("levelup")
+	combat_notice.emit("战前整备结束，首领现身！击败它才能开启上层通道。", Color(1.0, 0.50, 0.40))
+
+
+## Boss 独立斗兽场布局：移除普通房间的随机礁石群，清出对称的中央走位区，
+## 仅保留四根仪式立柱作为掩体；重绘 TileMapLayer，物理碰撞同步更新。
+func _reshape_boss_arena() -> void:
+	_boss_arena_active = true
+	var protected: Dictionary = {}
+	if player != null:
+		protected[Vector2i(int(player.global_position.x / float(TILE_PX)), int(player.global_position.y / float(TILE_PX)))] = true
+	for d in _fate_doors:
+		protected[d["cell"]] = true
+	for y in range(ARENA_H):
+		for x in range(ARENA_W):
+			_walls[y][x] = (x == 0 or y == 0 or x == ARENA_W - 1 or y == ARENA_H - 1)
+	for p in [Vector2i(6, 4), Vector2i(ARENA_W - 7, 4), Vector2i(6, ARENA_H - 5), Vector2i(ARENA_W - 7, ARENA_H - 5)]:
+		if not protected.has(p):
+			_walls[p.y][p.x] = true
+	_paint_tilemap()
+	_spawn_ring(_cell_center(Vector2i(ARENA_W / 2, ARENA_H / 2)), 40.0, 720.0, Color(1.0, 0.66, 0.40, 0.72), 0.75)
+	if player != null:
+		player.shake_camera(6.0, 0.26)
+	combat_notice.emit("斗兽场重排：中央走位区已清空，四根仪式立柱可作掩体。", Color(1.0, 0.78, 0.52))
 
 
 func _spawn_enemy(arena_cell: Vector2i, cpp_cell: Vector2i, mdef: Dictionary) -> void:
@@ -533,8 +648,93 @@ func _spawn_enemy(arena_cell: Vector2i, cpp_cell: Vector2i, mdef: Dictionary) ->
 	e.died.connect(_on_enemy_died)
 	e.melee_strike_landed.connect(_on_enemy_melee_strike)
 	e.projectile_fired.connect(_on_enemy_projectile_fired)
+	e.boss_phase_changed.connect(_on_boss_phase_changed)
+	e.summon_requested.connect(_on_enemy_summon_requested)
+	e.support_cast.connect(_on_enemy_support_cast)
 	_entities_root.add_child(e)
 	_enemies.append(e)
+
+
+func _on_boss_phase_changed(enemy: EnemyActor, phase: int) -> void:
+	var col: Color = Color(1.0, 0.53, 0.32) if phase == 2 else Color(1.0, 0.30, 0.56)
+	var extra: String = ""
+	# 部分首领的专属阶段能力（在通用弹幕强化之外）
+	match enemy.monster_id:
+		61: # 珊瑚巨像：每阶段长出更厚的活体珊瑚盾
+			enemy.grant_support(int(float(enemy.max_hp) * 0.14 * float(phase)), 0.0)
+			extra = " 活体珊瑚甲盾生成！"
+			_spawn_popup("珊瑚甲盾 +%d" % enemy.shield, enemy.global_position + Vector2(0, -104), Color(1.0, 0.62, 0.68), 20)
+		70, 71: # 潮汐双子·涨/落：狂潮加速
+			enemy.grant_support(int(float(enemy.max_hp) * 0.08 * float(phase)), 5.5)
+			extra = " 双子潮涌：急速与潮盾加身！"
+			_spawn_popup("潮涌护盾 +急速", enemy.global_position + Vector2(0, -104), Color(0.48, 0.84, 1.0), 20)
+		75: # 鲸骨王：不灭骨盾 + 战场加速
+			enemy.grant_support(int(float(enemy.max_hp) * 0.11 * float(phase)), 3.5)
+			extra = " 鲸骨不灭：骨盾再生、攻速提升！"
+			_spawn_popup("鲸骨不灭", enemy.global_position + Vector2(0, -104), Color(0.82, 0.96, 1.0), 20)
+		81: # 最终首领：第3阶段额外展示寒潮副环预告
+			if phase >= 3:
+				extra = " 寒潮副环觉醒——注意交错弹幕！"
+	_spawn_ring(enemy.global_position, 28.0, 236.0, col, 0.62)
+	_spawn_popup("BOSS 第 %d 阶段 · 黑潮狂化！" % phase, enemy.global_position + Vector2(0, -82), col, 26)
+	player.shake_camera(8.0 + phase * 2.0, 0.24)
+	sfx_requested.emit("levelup")
+	combat_notice.emit("%s 进入第 %d 阶段：弹幕数量与出手频率提升！%s" % [enemy.monster_name, phase, extra], col)
+
+
+func _on_enemy_support_cast(enemy: EnemyActor) -> void:
+	_spawn_ring(enemy.global_position, 20.0, 190.0, Color(0.42, 0.88, 1.0, 0.82), 0.46)
+	_spawn_popup("守护祷歌：友军护盾+急速", enemy.global_position + Vector2(0, -64), Color(0.56, 0.92, 1.0), 17)
+	sfx_requested.emit("npc")
+
+
+func _on_enemy_summon_requested(owner: EnemyActor) -> void:
+	if not is_instance_valid(owner) or not owner.is_alive():
+		return
+	if _get_live_enemies().size() >= 20:
+		return
+	var ocell: Vector2i = Vector2i(clampi(int(owner.global_position.x / float(TILE_PX)), 1, ARENA_W - 2),
+		clampi(int(owner.global_position.y / float(TILE_PX)), 1, ARENA_H - 2))
+	var used: Dictionary = {}
+	var offsets: Array = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for i in range(2):
+		var c: Vector2i = ocell + offsets[(i + randi() % 2) % offsets.size()]
+		c = _find_free_cell_near(c, used)
+		used[c] = true
+		var def: Dictionary = {
+			"id": 0, "name": "唤灵小水母", "sprite": "m00",
+			"hp": maxi(24, int(float(owner.max_hp) * 0.12)),
+			"atk": maxi(8, int(float(owner.atk) * 0.35)), "def": 0, "gold": 2, "exp": 2,
+			"is_boss": false, "speed": 1.05, "accuracy": 102, "evasion": 8,
+		}
+		_spawn_enemy(c, Vector2i(-1, -1), def)
+	_spawn_ring(owner.global_position, 18.0, 126.0, Color(0.74, 0.52, 1.0, 0.88), 0.42)
+	_spawn_popup("唤灵！召唤 2 只小水母", owner.global_position + Vector2(0, -66), Color(0.84, 0.72, 1.0), 18)
+	sfx_requested.emit("npc")
+
+
+## Phase3 蓝门试炼波次：每波 3 只潮汐幻影，从场边不同方向压入。
+func _spawn_trial_wave(wave: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x51F0 + _floor_no * 131 + wave * 977
+	var anchors: Array = [Vector2i(16, 3), Vector2i(17, 8), Vector2i(16, 13), Vector2i(12, 3),
+		Vector2i(12, 13), Vector2i(19, 5), Vector2i(19, 11)]
+	var used: Dictionary = {}
+	for i in range(3):
+		var pref: Vector2i = anchors[(wave * 2 + i + rng.randi_range(0, 2)) % anchors.size()]
+		var c: Vector2i = _find_free_cell_near(pref, used)
+		used[c] = true
+		var def: Dictionary = {
+			"id": 0, "name": "潮汐试炼幻影", "sprite": "m00",
+			"hp": 64 + wave * 38 + _floor_no * 6,
+			"atk": 13 + wave * 7 + _floor_no * 2, "def": 0, "gold": 0, "exp": 0,
+			"is_boss": false, "speed": 1.05 + wave * 0.05, "accuracy": 102, "evasion": 6,
+		}
+		_spawn_enemy(c, Vector2i(-1, -1), def)
+		_spawn_ring(_cell_center(c), 16.0, 86.0, Color(0.40, 0.86, 1.0, 0.82), 0.36)
+	_spawn_popup("第 %d / 3 波 · 潮汐幻影来袭！" % wave, _cell_center(Vector2i(15, 8)),
+		Color(0.56, 0.92, 1.0), 22)
+	sfx_requested.emit("npc")
 
 
 func _spawn_world_item(arena_cell: Vector2i, cpp_cell: Vector2i, info: Dictionary, is_station: bool) -> void:
@@ -645,9 +845,31 @@ func _get_live_enemies() -> Array:
 func _process(delta: float) -> void:
 	_ambient_t += delta
 	_step_ambient_and_fx(delta)
+	if _trial_active and not _paused:
+		_trial_time = maxf(0.0, _trial_time - delta)
+		_trial_wave_cd -= delta
+		if _trial_wave_cd <= 0.0 and _trial_wave < TRIAL_WAVE_TOTAL and _trial_time > 0.0:
+			_trial_wave += 1
+			_trial_wave_cd = TRIAL_WAVE_INTERVAL
+			_spawn_trial_wave(_trial_wave)
+			combat_notice.emit("潮汐试炼 · 第 %d / %d 波来袭！" % [_trial_wave, TRIAL_WAVE_TOTAL], Color(0.50, 0.88, 1.0))
+		if _trial_time <= 0.0:
+			_trial_active = false
+			for door in _fate_doors:
+				if String(door.get("kind", "")) == "blue" and not bool(door.get("used", false)):
+					door["used"] = true
+					if api.has_method("fate_mark_used"):
+						api.fate_mark_used(_floor_no, int(door["id"]))
+					api.rt_grant_item(14, 1)
+					api.rt_grant_item(14, 1)
+					var done_msg: String = "潮汐试炼完成：承受住了 30 秒潮压，获得「鎏金珊瑚×2」。"
+					_fate_door_feedback(door, done_msg, door["color"])
+					combat_notice.emit(done_msg, door["color"])
+					break
 
 	# 检测玩家是否靠近交互站点（商店/NPC/楼梯/门/机关）
 	_nearby_station = {}
+	_nearby_fate = {}
 	if player != null and not _paused:
 		var best_d: float = 92.0
 		for rec in _pickups:
@@ -660,9 +882,19 @@ func _process(delta: float) -> void:
 			if d < best_d:
 				best_d = d
 				_nearby_station = rec
+		# 未使用的命运门优先于普通站点显示 E 交互
+		for door in _fate_doors:
+			if bool(door.get("used", false)):
+				continue
+			var dd: float = (door["pos"] as Vector2).distance_to(player.global_position)
+			if dd < 108.0 and (not bool(_nearby_fate.is_empty()) or dd < float(_nearby_fate.get("_near_d", 999.0))):
+				door["_near_d"] = dd
+				_nearby_fate = door
 
 	if _fx_overlay != null:
 		_fx_overlay.queue_redraw()
+	if _hud_control != null:
+		_hud_control.queue_redraw()
 
 
 func _step_ambient_and_fx(delta: float) -> void:
@@ -1002,6 +1234,9 @@ func _on_enemy_died(enemy: EnemyActor) -> void:
 func _activate_pickup_or_station(rec: Dictionary) -> void:
 	if api == null:
 		return
+	if bool(rec.get("prep_gate", false)):
+		_start_deferred_boss_battle(rec)
+		return
 	var res: Dictionary
 	var grant_id: int = int(rec.get("grant_item_id", 0))
 	if grant_id > 0:
@@ -1086,7 +1321,392 @@ func _emit_stats_from_result(res: Dictionary) -> void:
 
 # ================================================================ 世界空间特效与拾取物绘制
 
+## Phase3 首批：在出生广场周围布置红/黑/黄三扇命运门。位置避开墙体与已有站点。
+func _spawn_fate_doors(spawn_cell: Vector2i) -> void:
+	_fate_doors.clear()
+	_nearby_fate = {}
+	_trial_active = false
+	_trial_time = TRIAL_DURATION
+	_trial_wave = 0
+	_trial_wave_cd = 0.0
+	var saved_mask: int = 0
+	if api != null and api.has_method("get_fate_progress"):
+		var fp: Dictionary = api.get_fate_progress()
+		_fate_clues = int(fp.get("clues", _fate_clues))
+		_abyss_contract = int(fp.get("abyss_contract", _abyss_contract))
+		saved_mask = int(fp.get("used_mask", 0))
+	var used: Dictionary = {}
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			used[spawn_cell + Vector2i(dx, dy)] = true
+	var defs: Array = [
+		{"id": 0, "kind": "red", "title": "血潮门", "sub": "极危 · 高额回报", "color": Color(1.0, 0.30, 0.32), "cell": Vector2i(2, 3)},
+		{"id": 1, "kind": "black", "title": "未知深渊门", "sub": "未知奇遇 · 黑潮契约", "color": Color(0.66, 0.42, 1.0), "cell": Vector2i(6, 4)},
+		{"id": 2, "kind": "yellow", "title": "谜影线索门", "sub": "中高挑战 · 记忆残片", "color": Color(1.0, 0.82, 0.38), "cell": Vector2i(2, 12)},
+		{"id": 3, "kind": "blue", "title": "潮汐试炼门", "sub": "存活 30 秒 · 无伤/限时试炼", "color": Color(0.34, 0.86, 1.0), "cell": Vector2i(8, 2)},
+		{"id": 4, "kind": "purple", "title": "潮汐祭坛门", "sub": "E 生命换Cost+2 · Shift+E 180金换炽血珊瑚", "color": Color(0.82, 0.52, 1.0), "cell": Vector2i(8, 13)},
+	]
+	for d in defs:
+		var cell: Vector2i = _find_free_cell_near(d["cell"], used)
+		used[cell] = true
+		_fate_doors.append({
+			"id": int(d["id"]), "kind": String(d["kind"]), "title": String(d["title"]),
+			"sub": String(d["sub"]), "color": d["color"], "cell": cell,
+			"pos": _cell_center(cell), "used": (saved_mask & (1 << int(d["id"]))) != 0,
+		})
+
+
+func get_fate_state() -> Dictionary:
+	var rows: Array = []
+	for d in _fate_doors:
+		rows.append({"id": d["id"], "kind": d["kind"], "used": bool(d["used"]), "cell": d["cell"], "pos": d["pos"], "title": d["title"]})
+	return {"clues": _fate_clues, "abyss_contract": _abyss_contract,
+		"trial_active": _trial_active, "trial_time": _trial_time,
+		"trial_wave": _trial_wave, "trial_waves_total": TRIAL_WAVE_TOTAL, "doors": rows}
+
+
+## 小地图/探索进度快照：给 HUD 与回归测试共用同一份数据。
+func get_room_progress() -> Dictionary:
+	var door_rows: Array = []
+	var used_n := 0
+	for d in _fate_doors:
+		var u: bool = bool(d.get("used", false))
+		if u:
+			used_n += 1
+		door_rows.append({"id": d["id"], "kind": d["kind"], "used": u, "color": d["color"]})
+	var fp: Dictionary = api.get_fate_progress() if api != null and api.has_method("get_fate_progress") else {}
+	return {
+		"chapter": _chapter, "floor": _floor_no,
+		"enemies_alive": _get_live_enemies().size(), "enemies_total": _enemies.size(),
+		"doors": door_rows, "doors_used": used_n, "doors_total": _fate_doors.size(),
+		"clues": int(fp.get("clues", _fate_clues)), "abyss_contract": int(fp.get("abyss_contract", _abyss_contract)),
+		"purify_sigil": bool(fp.get("purify_sigil", false)),
+		"trial_active": _trial_active, "trial_time": _trial_time,
+		"trial_wave": _trial_wave, "trial_waves_total": TRIAL_WAVE_TOTAL,
+		"has_boss": bool(api.get_level_info().get("has_boss", false)) if api != null else false,
+		"prep_phase": not _pending_bosses.is_empty() and not _boss_started,
+		"boss_pending": _pending_bosses.size(),
+		"boss_started": _boss_started,
+		"boss_arena_active": _boss_arena_active,
+	}
+
+
+## HUD 摘要文字：与 get_room_progress 同源，便于回归验证显示规则。
+func get_hud_summary_text() -> String:
+	var alive: int = _get_live_enemies().size()
+	var used_n := 0
+	for d in _fate_doors:
+		if bool(d.get("used", false)):
+			used_n += 1
+	var fp: Dictionary = api.get_fate_progress() if api != null and api.has_method("get_fate_progress") else {}
+	var clues_now: int = int(fp.get("clues", _fate_clues))
+	var contract_now: int = int(fp.get("abyss_contract", _abyss_contract))
+	var sigil: bool = bool(fp.get("purify_sigil", false))
+	var txt: String = "敌 %d   ·   命运门 %d/%d   ·   线索 %d" % [alive, used_n, _fate_doors.size(), clues_now]
+	if sigil:
+		txt += "   ·   净化圣印 ✓"
+	elif contract_now > 0:
+		txt += "   ·   深渊契约 %d/3" % contract_now
+	return txt
+
+
+func _draw_hud(canvas: Control) -> void:
+	if _font == null or canvas == null:
+		return
+	var vp: Vector2 = canvas.size
+	if vp.x < 420.0 or vp.y < 220.0:
+		return
+	var pw: float = clampf(vp.x * 0.265, 290.0, 372.0)
+	var ph: float = 126.0
+	var x0: float = vp.x - pw - 18.0
+	# 让出 ArenaHost 右上角的「收起书页 [Tab]」按钮，避免两个悬浮 UI 叠字。
+	var y0: float = 58.0
+	var bg := Color(0.025, 0.075, 0.11, 0.90)
+	canvas.draw_rect(Rect2(x0 + 3.0, y0 + 4.0, pw, ph), Color(0, 0, 0, 0.30), true)
+	canvas.draw_rect(Rect2(x0, y0, pw, ph), bg, true)
+	canvas.draw_rect(Rect2(x0, y0, pw, ph), Color(0.30, 0.66, 0.72, 0.72), false, 1.6)
+	canvas.draw_rect(Rect2(x0, y0, 4.0, ph), Color(0.50, 0.92, 0.86, 0.90), true)
+	canvas.draw_string(_font, Vector2(x0 + 17.0, y0 + 27.0),
+		"探索小地图  %s  %d层" % [api.get_level_label(), _floor_no], HORIZONTAL_ALIGNMENT_LEFT, -1, 17,
+		Color(0.86, 0.97, 1.0, 0.96))
+	var summary: String = get_hud_summary_text()
+	canvas.draw_string(_font, Vector2(x0 + 17.0, y0 + 48.0), summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 13,
+		Color(0.63, 0.82, 0.87, 0.94))
+	# 节点链：入口 → 五色命运门 → 楼梯/Boss
+	var y_mid: float = y0 + 84.0
+	var sx: float = x0 + 27.0
+	var ex: float = x0 + pw - 30.0
+	canvas.draw_line(Vector2(sx, y_mid), Vector2(ex, y_mid), Color(0.32, 0.62, 0.68, 0.48), 3.0, true)
+	# 入口（玩家当前在房间内）
+	canvas.draw_circle(Vector2(sx, y_mid), 9.0, Color(0.08, 0.19, 0.25, 1.0))
+	canvas.draw_arc(Vector2(sx, y_mid), 9.5, 0.0, TAU, 20, Color(0.64, 0.96, 0.92, 0.95), 2.2, true)
+	canvas.draw_circle(Vector2(sx, y_mid), 3.5, Color(0.86, 1.0, 0.96, 0.98))
+	# 五色命运门节点
+	var n: int = _fate_doors.size()
+	for i in range(n):
+		var d: Dictionary = _fate_doors[i]
+		var t: float = float(i + 1) / float(n + 1)
+		var px: float = lerpf(sx + 10.0, ex - 10.0, t)
+		var col: Color = d["color"]
+		var used: bool = bool(d.get("used", false))
+		if used:
+			canvas.draw_circle(Vector2(px, y_mid), 7.5, Color(col.r * 0.42, col.g * 0.42, col.b * 0.42, 0.98))
+			# 已探索画对勾
+			canvas.draw_polyline(PackedVector2Array([Vector2(px - 3.5, y_mid), Vector2(px - 0.8, y_mid + 2.7), Vector2(px + 4.0, y_mid - 2.8)]),
+				Color(0.86, 1.0, 0.94, 0.95), 2.0, true)
+		else:
+			canvas.draw_circle(Vector2(px, y_mid), 7.5, Color(0.03, 0.09, 0.13, 0.96))
+			canvas.draw_arc(Vector2(px, y_mid), 7.5, 0.0, TAU, 20, Color(col.r, col.g, col.b, 0.95), 2.5, true)
+	# 终点：普通关=金色出口，Boss 关=赤金 Boss 节点
+	var has_boss: bool = bool(api.get_level_info().get("has_boss", false))
+	var end_col: Color = Color(1.0, 0.34, 0.36, 0.98) if has_boss else Color(1.0, 0.83, 0.40, 0.98)
+	canvas.draw_circle(Vector2(ex, y_mid), 9.0, Color(0.08, 0.08, 0.12, 1.0))
+	canvas.draw_arc(Vector2(ex, y_mid), 9.0, 0.0, TAU, 22, end_col, 2.5, true)
+	if has_boss:
+		# 小皇冠
+		canvas.draw_polyline(PackedVector2Array([Vector2(ex - 5.5, y_mid + 3.0), Vector2(ex - 5.5, y_mid - 2.2), Vector2(ex - 2.6, y_mid + 0.5),
+			Vector2(ex, y_mid - 4.2), Vector2(ex + 2.6, y_mid + 0.5), Vector2(ex + 5.5, y_mid - 2.2), Vector2(ex + 5.5, y_mid + 3.0),
+			Vector2(ex - 5.5, y_mid + 3.0)]), end_col, 1.7, true)
+	else:
+		canvas.draw_circle(Vector2(ex, y_mid), 3.6, end_col)
+	# 图例
+	canvas.draw_string(_font, Vector2(x0 + 17.0, y0 + ph - 11.0), "● 已探索   ○ 未探索   ◆ 终局节点",
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.50, 0.69, 0.74, 0.88))
+	_draw_boss_hud(canvas, vp)
+
+
+## Boss 大血条快照（无存活 Boss 返回空字典）。HUD 与测试共用。
+func get_boss_hud_state() -> Dictionary:
+	for e in _enemies:
+		if is_instance_valid(e) and e.is_alive() and e.is_boss:
+			return {
+				"name": e.monster_name, "hp": e.hp, "max_hp": e.max_hp,
+				"ratio": float(e.hp) / float(maxi(1, e.max_hp)), "phase": e.boss_phase,
+				"phase2_at": 0.66, "phase3_at": 0.33,
+			}
+	return {}
+
+
+func is_boss_prep_phase() -> bool:
+	return not _pending_bosses.is_empty() and not _boss_started
+
+
+## Phase4：Boss 专属大血条 + 阶段分割线（66% / 33%）+ 当前阶段标签。
+func _draw_boss_hud(canvas: Control, vp: Vector2) -> void:
+	var bs: Dictionary = get_boss_hud_state()
+	if bs.is_empty() and is_boss_prep_phase() and _font != null:
+		var prep_txt: String = "战前整备阶段 · 可按 E 整理书页/合成/回复，准备好后到金色整备点按 E 开启首领战"
+		var pw0: float = _font.get_string_size(prep_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+		canvas.draw_string(_font, Vector2((vp.x - pw0) * 0.5, 54.0), prep_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17,
+			Color(1.0, 0.84, 0.58, 0.96))
+		return
+	if bs.is_empty() or _font == null:
+		return
+	var bw: float = clampf(vp.x * 0.43, 420.0, 650.0)
+	var bh: float = 18.0
+	var bx: float = (vp.x - bw) * 0.5
+	var by: float = 24.0
+	var phase: int = int(bs.phase)
+	var ratio: float = clampf(float(bs.ratio), 0.0, 1.0)
+	var accent := Color(1.0, 0.72, 0.36) if phase == 1 else (Color(1.0, 0.48, 0.30) if phase == 2 else Color(1.0, 0.30, 0.52))
+	var title: String = "深渊首领 · %s    [ 第 %d / 3 阶段 ]" % [String(bs.name), phase]
+	var tw: float = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+	canvas.draw_string(_font, Vector2((vp.x - tw) * 0.5 + 2.0, by - 8.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0, 0, 0, 0.78))
+	canvas.draw_string(_font, Vector2((vp.x - tw) * 0.5, by - 10.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, accent)
+	canvas.draw_rect(Rect2(bx - 5.0, by - 5.0, bw + 10.0, bh + 10.0), Color(0.02, 0.05, 0.08, 0.90), true)
+	canvas.draw_rect(Rect2(bx - 5.0, by - 5.0, bw + 10.0, bh + 10.0), Color(accent.r, accent.g, accent.b, 0.68), false, 1.8)
+	canvas.draw_rect(Rect2(bx, by, bw, bh), Color(0.12, 0.05, 0.08, 0.96), true)
+	# 血量填充：阶段越高颜色越危险，并带一条较亮的顶部高光
+	canvas.draw_rect(Rect2(bx, by, bw * ratio, bh), Color(accent.r, accent.g, accent.b, 0.96), true)
+	canvas.draw_rect(Rect2(bx, by + 1.0, bw * ratio, 3.0), Color(1.0, 0.94, 0.88, 0.36), true)
+	# 阶段分割线（66% / 33%）
+	for mark in [0.66, 0.33]:
+		var mx: float = bx + bw * float(mark)
+		canvas.draw_line(Vector2(mx, by - 3.0), Vector2(mx, by + bh + 3.0), Color(0.02, 0.03, 0.05, 0.92), 3.0)
+		canvas.draw_line(Vector2(mx, by - 2.0), Vector2(mx, by + bh + 2.0), Color(1.0, 0.95, 0.82, 0.82), 1.2)
+	var hp_txt: String = "%d / %d    %.0f%%" % [int(bs.hp), int(bs.max_hp), ratio * 100.0]
+	var tw2: float = _font.get_string_size(hp_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	canvas.draw_string(_font, Vector2((vp.x - tw2) * 0.5, by + bh + 22.0), hp_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.94, 0.98, 1.0, 0.94))
+
+
+func _activate_fate_door(door: Dictionary) -> void:
+	if bool(door.get("used", false)):
+		return
+	var kind: String = String(door["kind"])
+	var col: Color = door["color"]
+	var pos: Vector2 = door["pos"]
+	if kind == "blue":
+		if _trial_active:
+			combat_notice.emit("潮汐试炼已经开始了，先活下来！", col)
+			return
+		_trial_active = true
+		_trial_time = TRIAL_DURATION
+		_trial_wave = 1
+		_trial_wave_cd = TRIAL_WAVE_INTERVAL
+		_spawn_trial_wave(1)
+		_nearby_fate = {}
+		var tm: String = "潮汐试炼开始：3 波潮压，存活 30 秒即得「鎏金珊瑚×2」。第 1/3 波来袭！"
+		_fate_door_feedback(door, tm, col)
+		combat_notice.emit(tm, col)
+		return
+	door["used"] = true
+	_nearby_fate = {}
+	var st: Dictionary = api.get_stats()
+	var hp: int = int(st.get("hp", 1))
+	var max_hp: int = maxi(1, int(st.get("max_hp", hp)))
+	var msg: String = ""
+	match kind:
+		"red":
+			# 极危血潮：固定献祭一部分当前生命，换一件高品级构筑核心（造血珠/紫品武器）。
+			var blood: int = maxi(1, mini(hp - 1, int(float(max_hp) * 0.16)))
+			var dr: Dictionary = api.rt_take_damage(blood, "血潮门的猩红反噬")
+			_emit_stats_from_result(dr)
+			api.rt_grant_item(33, 2) # 海魂扩容珠：永久 Cost +1（高额构筑回报）
+			msg = "血潮退去：失去 %d 生命，获得「海魂扩容珠」（Cost 上限永久 +1）。" % blood
+		"black":
+			_abyss_contract += 1
+			# 确定性奇遇：同一层同一门重开结果一致；40% 惊喜 / 35% 厄运 / 25% 平静。
+			var roll: int = (_floor_no * 37 + int(door["id"]) * 53 + 11) % 100
+			if roll < 40:
+				var gifts: Array = [[19, "深渊巨剑·紫品", 3], [22, "漩涡权杖·紫品", 3], [33, "海魂扩容珠", 2]]
+				var g: Array = gifts[(_floor_no + int(door["id"])) % gifts.size()]
+				api.rt_grant_item(int(g[0]), int(g[2]))
+				msg = "深渊回赠惊喜：「%s」落入行囊。深渊契约 %d/3。" % [String(g[1]), _abyss_contract]
+			elif roll < 75:
+				var curse: int = maxi(1, mini(hp - 1, int(float(max_hp) * 0.10)))
+				var dr2: Dictionary = api.rt_take_damage(curse, "未知深渊门的黑潮诅咒")
+				_emit_stats_from_result(dr2)
+				api.rt_grant_item(14, 1) # 厄运补偿：鎏金珊瑚
+				msg = "黑潮诅咒：失去 %d 生命，但拾得慰藉「鎏金珊瑚」。深渊契约 %d/3。" % [curse, _abyss_contract]
+			else:
+				api.rt_grant_item(3, 1) # 奇异平静：一瓶红药水
+				msg = "门后只有寂静海底花园与低语，拾到一瓶红药水。深渊契约 %d/3。" % _abyss_contract
+			if _abyss_contract >= 3:
+				msg += " ……深渊契约已达三层，黑潮正在回应你。"
+		"yellow":
+			_fate_clues += 1
+			var lore: Array = [
+				"潮汐浅层残页：海面已百年不见阳光，旧航路图上有一扇黄色门。",
+				"珊瑚密信：这些珊瑚不是天灾——它们是被某种意志唤醒的守卫。",
+				"船长日记：陆地舰队曾想强夺潮核，从此深海不再迎接来客。",
+				"裂谷石刻：海皇为封住黑潮、护住陆海，自愿令圣塔沉入海渊。",
+				"王庭遗言：汐铃，你围裙上的小鲸鱼，是海皇亲手为你绣下的护身符。",
+				"潮核回响：被黑潮吞噬的海皇仍在王座深处压制灾厄，等待最后抉择。",
+			]
+			var page: String = lore[clampi(_chapter - 1, 0, lore.size() - 1)]
+			api.rt_grant_item(14, 1) # 线索奖励：鎏金珊瑚
+			msg = "拾得记忆残片 [%d/6]：%s" % [_fate_clues, page]
+		"purple":
+			var shift_trade: bool = Input.is_key_pressed(KEY_SHIFT)
+			var ar: Dictionary = api.rt_altar_bargain(1 if shift_trade else 0)
+			if bool(ar.get("ok", false)):
+				_emit_stats_from_result(ar)
+				if shift_trade:
+					msg = "潮汐祭坛·金币献礼：支付 180 金币，获得高阶升阶材料「炽血珊瑚」×1。"
+				else:
+					var new_bonus: int = int(ar.get("cost_bonus", 0))
+					msg = "潮汐祭坛：永久失去 20%% 生命上限，武器 Cost 上限 +2（累计加成 +%d）。" % new_bonus
+			else:
+				door["used"] = false
+				msg = String(ar.get("reason", "潮汐祭坛沉默着，此刻无法交易。"))
+		_:
+			msg = "命运门轻轻合上了。"
+	if bool(door.get("used", false)) and api.has_method("fate_mark_used"):
+		api.fate_mark_used(_floor_no, int(door["id"]))
+	if api.has_method("fate_add_progress"):
+		var pr: Dictionary = api.fate_add_progress(1 if kind == "yellow" else 0, 1 if kind == "black" else 0)
+		if kind == "yellow" and bool(pr.get("purify_sigil", false)) and _fate_clues == 5:
+			msg += " 五枚残片共鸣拼合——获得【净化圣印】！"
+	_fate_door_feedback(door, msg, col)
+	combat_notice.emit(msg, col)
+
+
+func _fate_door_feedback(rec: Dictionary, text: String, color: Color) -> void:
+	var pos: Vector2 = rec["pos"]
+	_spawn_ring(pos, 24.0, 118.0, color, 0.55)
+	_spawn_burst(pos, Vector2.UP * 42.0, color, 24)
+	_spawn_popup(rec["title"], pos + Vector2(0, -64), color, 22)
+	sfx_requested.emit("levelup" if String(rec["kind"]) == "yellow" else "door")
+	book_changed.emit()
+	stats_changed.emit(api.get_stats())
+
+
+func _draw_fate_doors(canvas: Node2D) -> void:
+	for door in _fate_doors:
+		var pos: Vector2 = door["pos"]
+		var col: Color = door["color"]
+		var used: bool = bool(door["used"])
+		var kind: String = String(door["kind"])
+		var pulse: float = 0.5 + 0.5 * sin(_ambient_t * 2.4 + float(door["id"]) * 1.7)
+		if used:
+			canvas.draw_arc(pos, 34.0, 0.0, TAU, 24, Color(col.r, col.g, col.b, 0.20), 3.0, true)
+			if _font != null:
+				var ut: String = String(door["title"]) + "·已探明"
+				var uw: float = _font.get_string_size(ut, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+				canvas.draw_string(_font, pos + Vector2(-uw * 0.5, 58.0), ut, HORIZONTAL_ALIGNMENT_LEFT, -1, 13,
+					Color(col.r, col.g, col.b, 0.48))
+			continue
+		# 光门：竖立椭圆漩涡 + 外环 + 地面光晕
+		canvas.draw_circle(pos + Vector2(0, 26), 48.0, Color(col.r, col.g, col.b, 0.10 + 0.06 * pulse))
+		canvas.draw_arc(pos, 52.0 + pulse * 3.0, 0.0, TAU, 32, Color(col.r, col.g, col.b, 0.26), 5.0, true)
+		canvas.draw_colored_polygon(PackedVector2Array([
+			pos + Vector2(-34.0, 32.0), pos + Vector2(-28.0, -30.0), pos + Vector2(-15.0, -46.0),
+			pos + Vector2(0.0, -52.0), pos + Vector2(15.0, -46.0), pos + Vector2(28.0, -30.0),
+			pos + Vector2(34.0, 32.0),
+		]), Color(col.r * 0.20, col.g * 0.20, col.b * 0.20, 0.94))
+		for k in 3:
+			var rr: float = 29.0 - k * 8.0
+			canvas.draw_arc(pos + Vector2(0, -8), rr, _ambient_t * (0.8 + k * 0.35), _ambient_t * (0.8 + k * 0.35) + PI * 1.35, 20,
+				Color(col.r, col.g, col.b, 0.82 - k * 0.18), 3.0 + k * 0.5, true)
+		# 三种门的标志：红=双剑交叉；黑=未知问号星；黄=贝壳/眼睛符文
+		if kind == "red":
+			canvas.draw_line(pos + Vector2(-13, -28), pos + Vector2(13, 2), Color(1.0, 0.86, 0.82, 0.92), 3.0, true)
+			canvas.draw_line(pos + Vector2(13, -28), pos + Vector2(-13, 2), Color(1.0, 0.86, 0.82, 0.92), 3.0, true)
+		elif kind == "black":
+			for k in 4:
+				var ang: float = float(k) * PI * 0.5 + _ambient_t * 0.4
+				canvas.draw_line(pos + Vector2(cos(ang), sin(ang)) * 7.0, pos + Vector2(cos(ang), sin(ang)) * 17.0,
+					Color(0.86, 0.76, 1.0, 0.86), 2.8, true)
+			canvas.draw_circle(pos, 5.0, Color(0.9, 0.8, 1.0, 0.9))
+		elif kind == "yellow":
+			canvas.draw_arc(pos + Vector2(0, -14), 12.0, PI, TAU, 16, Color(1.0, 0.95, 0.74, 0.92), 3.0, true)
+			canvas.draw_line(pos + Vector2(-12, -14), pos + Vector2(12, -14), Color(1.0, 0.95, 0.74, 0.92), 3.0)
+			for k in 3:
+				canvas.draw_line(pos + Vector2(-9 + k * 9, -14), pos + Vector2(-6 + k * 6, 3), Color(1.0, 0.92, 0.66, 0.76), 1.8)
+		elif kind == "blue":
+			# 沙漏纹：上下三角 + 流光中线
+			canvas.draw_polyline(PackedVector2Array([pos + Vector2(-11, -27), pos + Vector2(11, -27), pos + Vector2(0, -10), pos + Vector2(11, 5), pos + Vector2(-11, 5), pos + Vector2(0, -10), pos + Vector2(-11, -27)]),
+				Color(0.84, 0.97, 1.0, 0.92), 2.8, true)
+			canvas.draw_circle(pos + Vector2(-2.5, 0), 2.0, Color(0.9, 1.0, 1.0, 0.9))
+		elif kind == "purple":
+			# 天平/星钻：菱形天平盘
+			canvas.draw_polyline(PackedVector2Array([pos + Vector2(0, -27), pos + Vector2(12, -12), pos + Vector2(0, 3), pos + Vector2(-12, -12), pos + Vector2(0, -27)]),
+				Color(0.96, 0.86, 1.0, 0.94), 2.8, true)
+			canvas.draw_line(pos + Vector2(-15, -12), pos + Vector2(15, -12), Color(0.96, 0.86, 1.0, 0.78), 2.2, true)
+		if _font != null:
+			var title: String = String(door["title"])
+			var tw: float = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+			canvas.draw_string(_font, pos + Vector2(-tw * 0.5, -62.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)
+		if _nearby_fate.get("id", -1) == door.get("id", -2):
+			if _font != null:
+				var prompt: String = "[E] 推开「%s」· %s" % [String(door["title"]), String(door["sub"])]
+				var pw: float = _font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+				var pill := Rect2(pos + Vector2(-pw * 0.5 - 12.0, -104.0), Vector2(pw + 24.0, 28.0))
+				canvas.draw_rect(pill, Color(0.04, 0.10, 0.15, 0.94), true)
+				canvas.draw_rect(pill, col, false, 1.6)
+				canvas.draw_string(_font, pill.position + Vector2(12.0, 20.0), prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15,
+					Color(0.97, 0.99, 1.0, 1.0))
+	# 蓝门试炼倒计时 HUD（固定在房间上方中央）
+	if _trial_active and _font != null:
+		var trial_txt: String = "潮汐试炼 · 存活倒计时 %.1fs" % _trial_time
+		var tw2: float = _font.get_string_size(trial_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		var cx: float = float(ARENA_W * TILE_PX) * 0.5
+		canvas.draw_string(_font, Vector2(cx - tw2 * 0.5, 72.0), trial_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22,
+			Color(0.56, 0.94, 1.0, 0.96))
+
+
 func _draw_world_fx(canvas: Node2D) -> void:
+	_draw_fate_doors(canvas)
 	# 1) 绘制地面拾取物与交互站点（带深海光晕与浮动）
 	for rec in _pickups:
 		var node: Variant = rec.get("node", null)
@@ -1103,6 +1723,8 @@ func _draw_world_fx(canvas: Node2D) -> void:
 			glow_col = Color(0.95, 0.76, 0.32, 0.34)
 		elif t == 21:
 			glow_col = Color(1.0, 0.80, 0.30, 0.36)
+		elif t == 299:
+			glow_col = Color(1.0, 0.40, 0.32, 0.58)
 
 		var r: float = 34.0 if is_station else 24.0
 		canvas.draw_circle(pos + Vector2(0.0, 12.0), r * 0.95, Color(0.01, 0.05, 0.09, 0.36))

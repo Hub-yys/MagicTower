@@ -929,6 +929,49 @@ func rt_grant_item(item_id: int, grade: int = 1) -> Dictionary:
 	return normalize_action(_call_dict("rt_grant_item", [item_id, grade]))
 
 
+func rt_altar_bargain(mode: int = 0) -> Dictionary:
+	if not available or game == null or not game.has_method("rt_altar_bargain"):
+		return {"ok": false, "type": "none"}
+	return _call_dict("rt_altar_bargain", [mode])
+
+
+## 2.0 Phase3：命运门持久化进度。
+func get_fate_progress() -> Dictionary:
+	if not available or game == null or not game.has_method("get_fate_progress"):
+		return {"clues": 0, "abyss_contract": 0, "used_mask": 0, "used_all": []}
+	return _call_dict("get_fate_progress")
+
+
+func fate_mark_used(floor_no: int, door_id: int) -> Dictionary:
+	if not available or game == null or not game.has_method("fate_mark_used"):
+		return {}
+	return _call_dict("fate_mark_used", [floor_no, door_id])
+
+
+func fate_add_progress(clue_delta: int, contract_delta: int) -> Dictionary:
+	if not available or game == null or not game.has_method("fate_add_progress"):
+		return {}
+	return _call_dict("fate_add_progress", [clue_delta, contract_delta])
+
+
+func get_ending_info() -> Dictionary:
+	if available and game != null and game.has_method("get_ending_info"):
+		return _call_dict("get_ending_info")
+	return {}
+
+
+func get_chapter_story(chapter: int) -> Dictionary:
+	if available and game != null and game.has_method("get_chapter_story"):
+		return _call_dict("get_chapter_story", [chapter])
+	return {}
+
+
+func get_memory_fragments() -> Dictionary:
+	if available and game != null and game.has_method("get_memory_fragments"):
+		return _call_dict("get_memory_fragments")
+	return {}
+
+
 # ================================================================ 调试辅助
 
 ## 自检摘要，供 headless 日志与错误画面展示。

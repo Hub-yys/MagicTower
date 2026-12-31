@@ -282,6 +282,18 @@ public:
 	Dictionary rt_interact_cell(int cell_x, int cell_y);
 	Dictionary rt_get_monster_def(int monster_id) const;
 	Dictionary rt_grant_item(int item_id, int grade = 1);
+	/// 紫色潮汐祭坛：mode 0=永久牺牲20%生命上限换Cost+2；mode 1=支付180金币换炽血珊瑚。
+	Dictionary rt_altar_bargain(int mode = 0);
+	// ---- 2.0 Phase3：命运门进度（随存档持久化）-------------------------
+	Dictionary get_fate_progress() const;
+	Dictionary fate_mark_used(int floor_no, int door_id);
+	Dictionary fate_add_progress(int clue_delta, int contract_delta);
+	/// 2.0 Phase5：按线索数/深渊契约决定四结局之一（id/title/subtitle/...）。
+	Dictionary get_ending_info() const;
+	/// 2.0 Phase5：六章主线剧情文本（chapter 1..6）。
+	Dictionary get_chapter_story(int chapter) const;
+	/// 2.0 Phase5：线索图鉴/记忆残片档案（六段，含解锁状态与圣印/契约进度）。
+	Dictionary get_memory_fragments() const;
 
 	// ---- 存读档 ---------------------------------------------------------
 	bool save_game(const String &path);
@@ -331,6 +343,10 @@ private:
 	int m_exp = mt::INIT_EXP;
 	int m_level = mt::INIT_LEVEL;
 	int m_cost_bonus = 0; // 海魂扩容珠等道具提供的永久武器 Cost 上限加成
+	int m_fate_clues = 0; // 黄色线索门累计记忆残片
+	int m_abyss_contract = 0; // 黑色未知门累计深渊契约层数
+	bool m_purify_sigil = false; // 净化圣印：五枚记忆残片集齐时获得，真结局必备
+	uint8_t m_fate_used[mt::MAX_FLOOR] = {}; // 每层 bit0..4 = 五扇命运门已使用
 	int m_key_yellow = mt::INIT_KEY_YELLOW;
 	int m_key_blue = mt::INIT_KEY_BLUE;
 	int m_key_red = mt::INIT_KEY_RED;
