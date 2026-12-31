@@ -91,6 +91,7 @@ func _run() -> void:
 	await _wait(0.12)
 	var hud1: Dictionary = arena.call("get_boss_hud_state")
 	_ok(int(hud1.get("phase", 0)) == 2 and phases_seen.has(2), "血量到 60% → 进入第2阶段并发出阶段信号")
+	_ok(float(boss.get("_haste_t")) > 0.0, "潮汐守卫第2阶段专属「潮汐怒涛」急速生效（剩余%.1fs）" % float(boss.get("_haste_t")))
 	counts[0] = 0
 	boss.call("_execute_attack")
 	var ring2: int = int(counts[0])
@@ -132,7 +133,7 @@ func _run() -> void:
 	final_boss.call("_execute_attack")
 	_ok(int(final_shots[0]) == 24, "最终首领第3阶段专属双环：16发主环+8发交错寒潮副环=24（%d）" % int(final_shots[0]))
 	# 其余代表首领的专属阶段能力（由 Arena 阶段信号统一发放）
-	var spec_defs: Array = [[61, "珊瑚巨像"], [70, "潮汐双子·涨"], [75, "鲸骨王"]]
+	var spec_defs: Array = [[61, "珊瑚巨像"], [64, "幽灵船长"], [70, "潮汐双子·涨"], [75, "鲸骨王"]]
 	for row in spec_defs:
 		var sd: Dictionary = api.rt_get_monster_def(int(row[0]))
 		sd["is_boss"] = true

@@ -759,6 +759,10 @@ func _on_boss_phase_changed(enemy: EnemyActor, phase: int) -> void:
 	var extra: String = ""
 	# 部分首领的专属阶段能力（在通用弹幕强化之外）
 	match enemy.monster_id:
+		58: # 潮汐守卫：每阶段潮汐怒涛，加速出手
+			enemy.grant_support(0, 5.0 + float(phase))
+			extra = " 潮汐怒涛：首领攻势加速！"
+			_spawn_popup("潮汐怒涛 +急速", enemy.global_position + Vector2(0, -104), Color(0.48, 0.90, 1.0), 20)
 		61: # 珊瑚巨像：每阶段长出更厚的活体珊瑚盾
 			enemy.grant_support(int(float(enemy.max_hp) * 0.14 * float(phase)), 0.0)
 			extra = " 活体珊瑚甲盾生成！"
@@ -767,6 +771,10 @@ func _on_boss_phase_changed(enemy: EnemyActor, phase: int) -> void:
 			enemy.grant_support(int(float(enemy.max_hp) * 0.08 * float(phase)), 5.5)
 			extra = " 双子潮涌：急速与潮盾加身！"
 			_spawn_popup("潮涌护盾 +急速", enemy.global_position + Vector2(0, -104), Color(0.48, 0.84, 1.0), 20)
+		64: # 幽灵船长：相位幽魂甲板护盾
+			enemy.grant_support(int(float(enemy.max_hp) * 0.10 * float(phase)), 0.0)
+			extra = " 幽灵船长展开幽魂甲板：吸收伤害！"
+			_spawn_popup("幽魂甲板 +%d" % enemy.shield, enemy.global_position + Vector2(0, -104), Color(0.64, 0.90, 1.0), 20)
 		75: # 鲸骨王：不灭骨盾 + 战场加速
 			enemy.grant_support(int(float(enemy.max_hp) * 0.11 * float(phase)), 3.5)
 			extra = " 鲸骨不灭：骨盾再生、攻速提升！"
