@@ -67,6 +67,11 @@ var _prep_rec: Dictionary = {}
 var _boss_started: bool = false
 var _boss_arena_active: bool = false
 var _story_chapter_seen: int = 0
+## Phase3：普通层按 1~3 个连续房间推进；实体分批生成，清空当前房后才能开启下一房。
+var _room_total: int = 1
+var _room_index: int = 0
+var _room_gate_rec: Dictionary = {}
+var _deferred_rooms: Array = []
 
 ## 世界空间飘字与粒子特效
 var _popups: Array = []
@@ -271,6 +276,10 @@ func rebuild_current_floor() -> void:
 	_prep_rec = {}
 	_boss_started = false
 	_boss_arena_active = false
+	_room_total = 1
+	_room_index = 0
+	_room_gate_rec = {}
+	_deferred_rooms = []
 
 	var stats: Dictionary = api.get_stats()
 	_floor_no = int(api.get_floor())
@@ -468,6 +477,11 @@ func _populate_from_cpp_floor(spawn_cell: Vector2i) -> void:
 	var pickups_to_spawn: Array = []
 	var stations_to_spawn: Array = []
 	var fallback_mon_id: int = clampi(_floor_no - 1, 0, 57)
+	var has_boss_floor: bool = bool(api.get_level_info().get("has_boss", false))
+	_room_total = 1 if has_boss_floor else (1 + ((_floor_no - 1) % 3))
+	_deferred_rooms = []
+	for _ri in range(_room_total):
+		_deferred_rooms.append({"monsters": [], "stations": []})
 
 	for gy in range(mh):
 		for gx in range(mw):
@@ -525,7 +539,13 @@ func _populate_from_cpp_floor(spawn_cell: Vector2i) -> void:
 		else:
 			target_cell = _find_random_free_cell(rng, used_cells, 6, ARENA_W - 3, 2, ARENA_H - 3)
 		used_cells[target_cell] = true
-		_spawn_world_item(target_cell, st["cell"], st["info"], true)
+		# 普通多房间层的楼梯/出口只在最终房间出现；其余站点留在前厅。
+		if _room_total > 1 and (t == 2 or t == 20):
+			(_deferred_rooms[_room_total - 1] as Dictionary)["stations"].append({
+				"arena_cell": target_cell, "cpp_cell": st["cell"], "info": st["info"],
+			})
+		else:
+			_spawn_world_item(target_cell, st["cell"], st["info"], true)
 
 	# 2) 放置拾取道具（武器类优先离出生广场近一点，鼓励玩家捡起放进书页）
 	for pk in pickups_to_spawn:
@@ -572,7 +592,9 @@ func _populate_from_cpp_floor(spawn_cell: Vector2i) -> void:
 
 	# 3) 放置游走敌人（保证距离出生点 >= 420px，BOSS 坐镇右半场）
 	var spawn_px := _cell_center(spawn_cell)
-	for entry in monsters_to_spawn:
+	var mon_per_room: int = maxi(1, int(ceil(float(monsters_to_spawn.size()) / float(maxi(1, _room_total)))))
+	for mi in range(monsters_to_spawn.size()):
+		var entry: Dictionary = monsters_to_spawn[mi]
 		var mdef: Dictionary = entry["def"]
 		var is_boss: bool = bool(mdef.get("is_boss", false))
 		var acell: Vector2i
@@ -581,9 +603,17 @@ func _populate_from_cpp_floor(spawn_cell: Vector2i) -> void:
 		else:
 			acell = _find_random_free_cell(rng, used_cells, 8, ARENA_W - 3, 2, ARENA_H - 3, spawn_px, 420.0)
 		used_cells[acell] = true
-		_spawn_enemy(acell, entry["cell"], mdef)
+		var target_room: int = 0 if _room_total <= 1 else mini(_room_total - 1, mi / mon_per_room)
+		if target_room == 0:
+			_spawn_enemy(acell, entry["cell"], mdef)
+		else:
+			(_deferred_rooms[target_room] as Dictionary)["monsters"].append({
+				"arena_cell": acell, "cpp_cell": entry["cell"], "def": mdef,
+			})
 	if not _pending_bosses.is_empty():
 		_spawn_boss_prep_station(spawn_cell, used_cells)
+	if _room_total > 1:
+		_spawn_room_gate(used_cells)
 
 
 func _spawn_boss_prep_station(spawn_cell: Vector2i, used_cells: Dictionary) -> void:
@@ -595,6 +625,47 @@ func _spawn_boss_prep_station(spawn_cell: Vector2i, used_cells: Dictionary) -> v
 		"prep_gate": true, "used": false, "bob_phase": 0.0,
 	}
 	_pickups.append(_prep_rec)
+
+
+func _spawn_room_gate(used_cells: Dictionary = {}, reuse_cell: Vector2i = Vector2i(-1, -1)) -> void:
+	var cell: Vector2i = reuse_cell
+	if cell.x < 0:
+		cell = _find_free_cell_near(Vector2i(ARENA_W - 7, ARENA_H / 2), used_cells)
+		if used_cells != null:
+			used_cells[cell] = true
+	_room_gate_rec = {
+		"node": null, "pos": _cell_center(cell), "cell": Vector2i(-1, -1), "type": 298,
+		"sprite": "chest", "name": "探索前方房间 · 清空当前房间后进入", "is_station": true,
+		"room_gate": true, "used": false, "bob_phase": 0.0,
+	}
+	_pickups.append(_room_gate_rec)
+
+
+func _try_advance_room(rec: Dictionary) -> void:
+	if _room_index >= _room_total - 1 or rec.get("used", false):
+		return
+	if not _get_live_enemies().is_empty():
+		combat_notice.emit("前方房门被潮压封住：先清空当前房间的 %d 只敌人。" % _get_live_enemies().size(), Color(1.0, 0.62, 0.42))
+		sfx_requested.emit("locked")
+		return
+	var keep_cell: Vector2i = Vector2i(int(rec["pos"].x / float(TILE_PX)), int(rec["pos"].y / float(TILE_PX)))
+	rec["used"] = true
+	_remove_world_item(rec)
+	_room_index += 1
+	var bucket: Dictionary = _deferred_rooms[_room_index]
+	for m in bucket.get("monsters", []):
+		_spawn_enemy(m["arena_cell"], m["cpp_cell"], m["def"])
+	for st in bucket.get("stations", []):
+		_spawn_world_item(st["arena_cell"], st["cpp_cell"], st["info"], true)
+	bucket["monsters"] = []
+	bucket["stations"] = []
+	if _room_index < _room_total - 1:
+		_spawn_room_gate({}, keep_cell)
+	else:
+		_room_gate_rec = {}
+	_spawn_ring(player.global_position if player != null else _cell_center(keep_cell), 20.0, 180.0, Color(0.48, 0.94, 0.90), 0.5)
+	sfx_requested.emit("stairs")
+	combat_notice.emit("进入第 %d / %d 个房间：新的敌人已现身。" % [_room_index + 1, _room_total], Color(0.56, 0.94, 1.0))
 
 
 func _start_deferred_boss_battle(rec: Dictionary) -> void:
@@ -1234,6 +1305,9 @@ func _on_enemy_died(enemy: EnemyActor) -> void:
 func _activate_pickup_or_station(rec: Dictionary) -> void:
 	if api == null:
 		return
+	if bool(rec.get("room_gate", false)):
+		_try_advance_room(rec)
+		return
 	if bool(rec.get("prep_gate", false)):
 		_start_deferred_boss_battle(rec)
 		return
@@ -1375,9 +1449,15 @@ func get_room_progress() -> Dictionary:
 			used_n += 1
 		door_rows.append({"id": d["id"], "kind": d["kind"], "used": u, "color": d["color"]})
 	var fp: Dictionary = api.get_fate_progress() if api != null and api.has_method("get_fate_progress") else {}
+	var deferred_enemies := 0
+	for dri in range(_room_index + 1, _room_total):
+		if dri < _deferred_rooms.size():
+			deferred_enemies += (_deferred_rooms[dri] as Dictionary).get("monsters", []).size()
 	return {
 		"chapter": _chapter, "floor": _floor_no,
+		"room_index": _room_index, "room_total": _room_total,
 		"enemies_alive": _get_live_enemies().size(), "enemies_total": _enemies.size(),
+		"enemies_deferred": deferred_enemies,
 		"doors": door_rows, "doors_used": used_n, "doors_total": _fate_doors.size(),
 		"clues": int(fp.get("clues", _fate_clues)), "abyss_contract": int(fp.get("abyss_contract", _abyss_contract)),
 		"purify_sigil": bool(fp.get("purify_sigil", false)),
@@ -1402,7 +1482,8 @@ func get_hud_summary_text() -> String:
 	var clues_now: int = int(fp.get("clues", _fate_clues))
 	var contract_now: int = int(fp.get("abyss_contract", _abyss_contract))
 	var sigil: bool = bool(fp.get("purify_sigil", false))
-	var txt: String = "敌 %d   ·   命运门 %d/%d   ·   线索 %d" % [alive, used_n, _fate_doors.size(), clues_now]
+	var room_prefix: String = "房间 %d/%d   ·   " % [_room_index + 1, _room_total] if _room_total > 1 else ""
+	var txt: String = "%s敌 %d   ·   命运门 %d/%d   ·   线索 %d" % [room_prefix, alive, used_n, _fate_doors.size(), clues_now]
 	if sigil:
 		txt += "   ·   净化圣印 ✓"
 	elif contract_now > 0:
@@ -1725,6 +1806,8 @@ func _draw_world_fx(canvas: Node2D) -> void:
 			glow_col = Color(1.0, 0.80, 0.30, 0.36)
 		elif t == 299:
 			glow_col = Color(1.0, 0.40, 0.32, 0.58)
+		elif t == 298:
+			glow_col = Color(0.40, 0.92, 0.92, 0.54)
 
 		var r: float = 34.0 if is_station else 24.0
 		canvas.draw_circle(pos + Vector2(0.0, 12.0), r * 0.95, Color(0.01, 0.05, 0.09, 0.36))
