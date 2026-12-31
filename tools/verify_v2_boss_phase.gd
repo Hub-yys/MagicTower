@@ -45,6 +45,8 @@ func _run() -> void:
 		"房间内生成战前整备交互点")
 	var walls_before: int = _interior_wall_count(arena)
 	_ok(walls_before > 4, "整备阶段仍是普通带礁石房间（内部墙格 %d）" % walls_before)
+	var banners: Array = []
+	arena.boss_entrance.connect(func(b: String, _c: Color) -> void: banners.append(b))
 	# 主动开启 Boss 战（真实交互入口）
 	arena.call("_activate_pickup_or_station", prep_rec)
 	await _wait(0.15)
@@ -54,6 +56,9 @@ func _run() -> void:
 		"开战时重排为开阔 Boss 斗兽场（内部墙格 %d → %d，最多4立柱）" % [walls_before, walls_after])
 	_ok(bool((arena.call("get_room_progress") as Dictionary).get("boss_arena_active", false)),
 		"小地图进度标记 boss_arena_active=true")
+	_ok(banners.size() == 1 and String(banners[0]).contains("潮汐守卫") and String(banners[0]).contains("第1/3阶段"),
+		"Boss登场发出中央大横幅信号：%s" % (String(banners[0]) if banners.size() > 0 else "无"))
+	_ok(main.has_method("_on_arena_boss_entrance"), "主线已连接 boss_entrance → FxLayer.center_banner")
 	var boss: EnemyActor = null
 	for e in arena.get("_enemies"):
 		if is_instance_valid(e) and e.is_boss:

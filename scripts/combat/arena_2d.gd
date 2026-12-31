@@ -25,6 +25,7 @@ signal victory_reached()
 signal game_over_reached(cause: String)
 signal combat_notice(text: String, color: Color)
 signal sfx_requested(sfx_name: String)
+signal boss_entrance(banner: String, color: Color)
 
 const ARENA_W := 24
 const ARENA_H := 16
@@ -697,6 +698,7 @@ func _start_deferred_boss_battle(rec: Dictionary) -> void:
 	if _boss_started or _pending_bosses.is_empty():
 		return
 	_boss_started = true
+	var boss_title: String = String((_pending_bosses[0]["def"] as Dictionary).get("name", "深渊首领"))
 	rec["used"] = true
 	_remove_world_item(rec)
 	_reshape_boss_arena()
@@ -712,6 +714,7 @@ func _start_deferred_boss_battle(rec: Dictionary) -> void:
 		player.shake_camera(10.0, 0.35)
 	sfx_requested.emit("levelup")
 	combat_notice.emit("战前整备结束，首领现身！击败它才能开启上层通道。", Color(1.0, 0.50, 0.40))
+	boss_entrance.emit("深渊首领 · %s  [第1/3阶段]" % boss_title, Color(1.0, 0.56, 0.34))
 
 
 ## Boss 独立斗兽场布局：移除普通房间的随机礁石群，清出对称的中央走位区，
