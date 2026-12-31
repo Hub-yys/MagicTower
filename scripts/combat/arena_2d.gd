@@ -26,6 +26,7 @@ signal game_over_reached(cause: String)
 signal combat_notice(text: String, color: Color)
 signal sfx_requested(sfx_name: String)
 signal boss_entrance(banner: String, color: Color)
+signal sigil_awakened()
 
 const ARENA_W := 24
 const ARENA_H := 16
@@ -1799,6 +1800,12 @@ func _activate_fate_door(door: Dictionary) -> void:
 		var pr: Dictionary = api.fate_add_progress(1 if kind == "yellow" else 0, 1 if kind == "black" else 0, _chapter if kind == "yellow" else 0)
 		if kind == "yellow" and bool(pr.get("purify_sigil", false)) and _fate_clues == 5:
 			msg += " 五枚残片共鸣拼合——获得【净化圣印】！"
+			sigil_awakened.emit()
+			var aw_pos: Vector2 = player.global_position if player != null else door["pos"]
+			_spawn_ring(aw_pos, 24.0, 440.0, Color(0.62, 0.98, 0.92, 0.94), 0.95)
+			_spawn_ring(aw_pos, 10.0, 270.0, Color(1.0, 0.88, 0.54, 0.88), 0.72)
+			_spawn_burst(aw_pos, Vector2.UP * 70.0, Color(0.72, 1.0, 0.94), 36)
+			_spawn_popup("净化圣印 · 觉醒", aw_pos + Vector2(0, -88), Color(0.72, 1.0, 0.94), 30)
 	_fate_door_feedback(door, msg, col)
 	combat_notice.emit(msg, col)
 

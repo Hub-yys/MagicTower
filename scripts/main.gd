@@ -3267,6 +3267,7 @@ func _init_realtime_arena() -> void:
 	_arena.connect("combat_notice", _on_arena_notice)
 	_arena.connect("sfx_requested", _on_arena_sfx)
 	_arena.connect("boss_entrance", _on_arena_boss_entrance)
+	_arena.connect("sigil_awakened", _on_arena_sigil_awakened)
 
 	# 书页展开/收起浮标按钮（方便鼠标党一键扩大走位视野）
 	_book_toggle_btn = Button.new()
@@ -3386,6 +3387,12 @@ func _on_arena_boss_entrance(banner: String, color: Color) -> void:
 	# Phase4：Boss 登场大横幅（中央大字，区别于底部 combat_notice 流水提示）
 	if _fx != null:
 		_fx.center_banner(banner, color, 44)
+
+
+func _on_arena_sigil_awakened() -> void:
+	# Phase5：第五枚记忆残片拼合，中央大字宣告净化圣印觉醒。
+	if _fx != null:
+		_fx.center_banner("净化圣印 · 觉醒", Color(0.68, 1.0, 0.92), 46)
 
 
 func _on_arena_sfx(sfx_name: String) -> void:
