@@ -400,7 +400,7 @@ func _ensure_tile_size(tex: Texture2D, target_px: int) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
-func _generate_room_layout(floor_no: int) -> void:
+func _generate_room_layout(floor_no: int, room_salt: int = 0) -> void:
 	_walls.clear()
 	for y in range(ARENA_H):
 		var row: Array = []
@@ -410,7 +410,7 @@ func _generate_room_layout(floor_no: int) -> void:
 		_walls.append(row)
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(floor_no) * 7919 + 1337
+	rng.seed = int(floor_no) * 7919 + 1337 + int(room_salt) * 104729
 
 	# 在大房间内布置 4~6 组深海礁石柱/短掩体，保留宽阔 3+ 格走位通道
 	var templates: Array = [
@@ -460,7 +460,7 @@ func _paint_tilemap() -> void:
 	_wall_layer.clear()
 	for y in range(ARENA_H):
 		for x in range(ARENA_W):
-			var h: int = abs((x * 374761393 + y * 668265263) ^ (_floor_no * 1274126177))
+			var h: int = abs((x * 374761393 + y * 668265263) ^ (_floor_no * 1274126177) ^ (_room_index * 83492791))
 			var alt: int = h % 4
 			_floor_layer.set_cell(Vector2i(x, y), 0, Vector2i(0, 0), alt)
 			if bool(_walls[y][x]):
@@ -653,6 +653,31 @@ func _try_advance_room(rec: Dictionary) -> void:
 	_remove_world_item(rec)
 	_room_index += 1
 	var bucket: Dictionary = _deferred_rooms[_room_index]
+	# 每个后续房间用不同种子重排礁石地形，同时保护所有待生成实体、剩余拾取物、
+	# 命运门、玩家脚下的格子，并清出 3×3 安全落点，避免被新墙体卡住。
+	var protected: Dictionary = {keep_cell: true}
+	for m in bucket.get("monsters", []):
+		protected[m["arena_cell"]] = true
+	for st in bucket.get("stations", []):
+		protected[st["arena_cell"]] = true
+	for recp in _pickups:
+		if recp.has("pos"):
+			var pcell: Vector2i = Vector2i(clampi(int(recp["pos"].x / float(TILE_PX)), 1, ARENA_W - 2),
+				clampi(int(recp["pos"].y / float(TILE_PX)), 1, ARENA_H - 2))
+			protected[pcell] = true
+	for fd in _fate_doors:
+		protected[fd["cell"]] = true
+	if player != null:
+		protected[Vector2i(clampi(int(player.global_position.x / float(TILE_PX)), 1, ARENA_W - 2),
+			clampi(int(player.global_position.y / float(TILE_PX)), 1, ARENA_H - 2))] = true
+	_generate_room_layout(_floor_no, _room_index)
+	for pc in protected.keys():
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var nx: int = clampi((pc as Vector2i).x + dx, 1, ARENA_W - 2)
+				var ny: int = clampi((pc as Vector2i).y + dy, 1, ARENA_H - 2)
+				_walls[ny][nx] = false
+	_paint_tilemap()
 	for m in bucket.get("monsters", []):
 		_spawn_enemy(m["arena_cell"], m["cpp_cell"], m["def"])
 	for st in bucket.get("stations", []):
@@ -665,7 +690,7 @@ func _try_advance_room(rec: Dictionary) -> void:
 		_room_gate_rec = {}
 	_spawn_ring(player.global_position if player != null else _cell_center(keep_cell), 20.0, 180.0, Color(0.48, 0.94, 0.90), 0.5)
 	sfx_requested.emit("stairs")
-	combat_notice.emit("进入第 %d / %d 个房间：新的敌人已现身。" % [_room_index + 1, _room_total], Color(0.56, 0.94, 1.0))
+	combat_notice.emit("进入第 %d / %d 个房间：地形已重排，新的敌人已现身。" % [_room_index + 1, _room_total], Color(0.56, 0.94, 1.0))
 
 
 func _start_deferred_boss_battle(rec: Dictionary) -> void:

@@ -28,6 +28,31 @@ func _has_stairs(arena: Node2D) -> bool:
 			return true
 	return false
 
+func _wall_signature(arena: Node2D) -> String:
+	var walls: Array = arena.get("_walls")
+	var s := ""
+	for y in range(1, 15):
+		for x in range(1, 23):
+			s += "#" if bool((walls[y] as Array)[x]) else "."
+	return s
+
+func _entity_cells_open(arena: Node2D) -> bool:
+	var walls: Array = arena.get("_walls")
+	var player: Node2D = arena.get("player")
+	var tp: float = float(arena.get("TILE_PX"))
+	var pc: Vector2i = Vector2i(int(player.global_position.x / tp), int(player.global_position.y / tp))
+	if bool((walls[pc.y] as Array)[pc.x]):
+		return false
+	for rec in arena.get("_pickups"):
+		var c: Vector2i = Vector2i(int(rec["pos"].x / tp), int(rec["pos"].y / tp))
+		if bool((walls[c.y] as Array)[c.x]):
+			return false
+	for e in arena.call("_get_live_enemies"):
+		var ec: Vector2i = Vector2i(int(e.global_position.x / tp), int(e.global_position.y / tp))
+		if bool((walls[ec.y] as Array)[ec.x]):
+			return false
+	return true
+
 func _advance(arena: Node2D) -> bool:
 	var gate: Dictionary = arena.get("_room_gate_rec")
 	if gate.is_empty():
@@ -69,6 +94,7 @@ func _run() -> void:
 		"前厅只生成首批敌人 %d，另有 %d 只留在后续房间" % [live0, int(p0.get("enemies_deferred", 0))])
 	_ok(not _has_stairs(arena), "前厅没有楼梯/出口实体")
 	_ok(String(arena.call("get_hud_summary_text")).begins_with("房间 1/2"), "HUD摘要显示 房间1/2")
+	var sig_room0: String = _wall_signature(arena)
 	var gate0: Dictionary = arena.get("_room_gate_rec")
 	_ok(not gate0.is_empty() and bool(gate0.get("room_gate", false)), "前厅生成探索门实体")
 	arena.call("_activate_pickup_or_station", gate0)
@@ -82,6 +108,9 @@ func _run() -> void:
 		"进入第2/2房：索引1，下一批敌人已生成（%d）" % int(p1.get("enemies_alive", 0)))
 	_ok(_has_stairs(arena), "最终房才出现楼梯/出口实体")
 	_ok((arena.get("_room_gate_rec") as Dictionary).is_empty(), "最终房不再生成探索门")
+	var sig_room1: String = _wall_signature(arena)
+	_ok(sig_room0 != sig_room1, "进入第2房后礁石墙体布局按房间种子实际重排（不同签名）")
+	_ok(_entity_cells_open(arena), "重排后玩家/楼梯/拾取物/敌人位置均不在墙格内")
 
 	print("=== C. 第3层：三个房间顺序推进 ===")
 	api.reset_to_floor(3)
