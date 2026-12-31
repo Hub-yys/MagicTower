@@ -133,7 +133,7 @@ func _run() -> void:
 	final_boss.call("_execute_attack")
 	_ok(int(final_shots[0]) == 24, "最终首领第3阶段专属双环：16发主环+8发交错寒潮副环=24（%d）" % int(final_shots[0]))
 	# 其余代表首领的专属阶段能力（由 Arena 阶段信号统一发放）
-	var spec_defs: Array = [[61, "珊瑚巨像"], [64, "幽灵船长"], [70, "潮汐双子·涨"], [75, "鲸骨王"]]
+	var spec_defs: Array = [[59, "礁石蟹将"], [61, "珊瑚巨像"], [64, "幽灵船长"], [70, "潮汐双子·涨"], [72, "鲸骨卫士"], [75, "鲸骨王"]]
 	for row in spec_defs:
 		var sd: Dictionary = api.rt_get_monster_def(int(row[0]))
 		sd["is_boss"] = true
@@ -146,6 +146,28 @@ func _run() -> void:
 		var expect_haste: bool = int(row[0]) in [70, 75]
 		_ok(sb.shield > 0 and (not expect_haste or float(sb.get("_haste_t")) > 0.0),
 			"%s 第2阶段专属：护盾+%d%s" % [String(row[1]), sb.shield, "、急速生效" if expect_haste else ""])
+	# 疾潮型小Boss（裂谷潜伏者66）：只有急速，不给护盾
+	var d66: Dictionary = api.rt_get_monster_def(66)
+	d66["is_boss"] = true
+	d66["id"] = 66
+	var b66: EnemyActor = EnemyActor.new()
+	b66.setup_from_def(d66, Vector2i(-1, -1), arena.get("player"), Callable())
+	arena.add_child(b66)
+	arena.call("_on_boss_phase_changed", b66, 2)
+	_ok(b66.shield == 0 and float(b66.get("_haste_t")) > 0.0, "裂谷潜伏者 第2阶段专属「疾潮」：无盾但急速生效")
+	# 唤灵型小Boss（深渊触须67）：阶段获得护盾并召唤2只眷属
+	var d67: Dictionary = api.rt_get_monster_def(67)
+	d67["is_boss"] = true
+	d67["id"] = 67
+	var b67: EnemyActor = EnemyActor.new()
+	b67.setup_from_def(d67, Vector2i(-1, -1), arena.get("player"), Callable())
+	arena.add_child(b67)
+	# 真实 Boss 由 _spawn_enemy 创建时会连接该信号；手工实例同样补上，验证实际召唤链路。
+	b67.summon_requested.connect(Callable(arena, "_on_enemy_summon_requested"))
+	var live_before: int = int(arena.call("_get_live_enemies").size())
+	arena.call("_on_boss_phase_changed", b67, 2)
+	var live_after: int = int(arena.call("_get_live_enemies").size())
+	_ok(b67.shield > 0 and live_after == live_before + 2, "深渊触须 第2阶段「唤灵」：护盾+%d，并实际召唤2只眷属（%d→%d）" % [b67.shield, live_before, live_after])
 	print("V2BOSSPHASE_ASSERTIONS=%d" % checks)
 	print("V2BOSSPHASE_RESULT=", "PASS" if fails == 0 else "FAIL")
 	quit(0 if fails == 0 else 1)

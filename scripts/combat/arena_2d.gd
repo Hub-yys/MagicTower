@@ -779,6 +779,31 @@ func _on_boss_phase_changed(enemy: EnemyActor, phase: int) -> void:
 			enemy.grant_support(int(float(enemy.max_hp) * 0.11 * float(phase)), 3.5)
 			extra = " 鲸骨不灭：骨盾再生、攻速提升！"
 			_spawn_popup("鲸骨不灭", enemy.global_position + Vector2(0, -104), Color(0.82, 0.96, 1.0), 20)
+		59, 63, 65, 72: # 甲壳/守卫型小Boss：阶段甲盾
+			enemy.grant_support(int(float(enemy.max_hp) * 0.09 * float(phase)), 0.0)
+			extra = " %s 硬化甲壳：护盾再生！" % enemy.monster_name
+			_spawn_popup("硬化甲壳 +%d" % enemy.shield, enemy.global_position + Vector2(0, -104), Color(0.96, 0.72, 0.48), 19)
+		66, 69, 74: # 潜伏者/督军/猎手型小Boss：阶段疾潮
+			enemy.grant_support(0, 4.0 + float(phase))
+			extra = " %s 进入疾潮：出手加速！" % enemy.monster_name
+			_spawn_popup("疾潮 +急速", enemy.global_position + Vector2(0, -104), Color(0.56, 0.88, 1.0), 19)
+		67, 73: # 触须/祭司型小Boss：阶段唤灵
+			enemy.grant_support(int(float(enemy.max_hp) * 0.06 * float(phase)), 2.5)
+			enemy.emit_signal("summon_requested", enemy)
+			extra = " %s 吹响唤灵号角：眷属现身！" % enemy.monster_name
+			_spawn_popup("唤灵 + 潮盾", enemy.global_position + Vector2(0, -104), Color(0.84, 0.66, 1.0), 19)
+		68: # 熔岩海葵：灼热甲膜 + 急速
+			enemy.grant_support(int(float(enemy.max_hp) * 0.08 * float(phase)), 3.0)
+			extra = " 熔岩海葵沸腾：灼热甲膜与急速！"
+			_spawn_popup("熔岩沸腾", enemy.global_position + Vector2(0, -104), Color(1.0, 0.58, 0.30), 19)
+		76, 77, 78, 79, 80: # 海皇近卫：奇数盾 / 偶数疾潮
+			if enemy.monster_id % 2 == 0:
+				enemy.grant_support(int(float(enemy.max_hp) * 0.07 * float(phase)), 0.0)
+				extra = " 海皇近卫结阵：阶段甲盾生成！"
+			else:
+				enemy.grant_support(0, 3.5 + float(phase))
+				extra = " 海皇近卫突击：阶段急速提升！"
+			_spawn_popup("海皇近卫强化", enemy.global_position + Vector2(0, -104), Color(0.72, 0.90, 1.0), 19)
 		81: # 最终首领：第3阶段额外展示寒潮副环预告
 			if phase >= 3:
 				extra = " 寒潮副环觉醒——注意交错弹幕！"
