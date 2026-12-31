@@ -72,6 +72,9 @@ var _story_chapter_seen: int = 0
 var _room_total: int = 1
 var _room_index: int = 0
 var _room_gate_rec: Dictionary = {}
+var _elite_gate_rec: Dictionary = {}
+var _elite_gate_cell: Vector2i = Vector2i(-1, -1)
+var _elite_next_room: bool = false
 var _deferred_rooms: Array = []
 
 ## 世界空间飘字与粒子特效
@@ -280,6 +283,9 @@ func rebuild_current_floor() -> void:
 	_room_total = 1
 	_room_index = 0
 	_room_gate_rec = {}
+	_elite_gate_rec = {}
+	_elite_gate_cell = Vector2i(-1, -1)
+	_elite_next_room = false
 	_deferred_rooms = []
 
 	var stats: Dictionary = api.get_stats()
@@ -640,6 +646,22 @@ func _spawn_room_gate(used_cells: Dictionary = {}, reuse_cell: Vector2i = Vector
 		"room_gate": true, "used": false, "bob_phase": 0.0,
 	}
 	_pickups.append(_room_gate_rec)
+	# Phase3 分支：每个非终房额外提供「精英猎杀门」，玩家可自选高风险强化下一房。
+	var ec: Vector2i = _elite_gate_cell
+	if ec.x < 0:
+		ec = _find_free_cell_near(Vector2i(ARENA_W - 7, ARENA_H / 2 + 3), used_cells)
+	else:
+		ec = _find_free_cell_near(ec, {cell: true})
+	if ec == cell:
+		ec = _find_free_cell_near(cell + Vector2i(0, 2), {cell: true})
+	_elite_gate_cell = ec
+	used_cells[ec] = true
+	_elite_gate_rec = {
+		"node": null, "pos": _cell_center(ec), "cell": Vector2i(-1, -1), "type": 297,
+		"sprite": "chest", "name": "精英猎杀门 · 下一房敌人+35%HP/+25%攻，额外奖励", "is_station": true,
+		"room_gate": true, "elite_gate": true, "used": false, "bob_phase": 1.7,
+	}
+	_pickups.append(_elite_gate_rec)
 
 
 func _try_advance_room(rec: Dictionary) -> void:
@@ -650,8 +672,15 @@ func _try_advance_room(rec: Dictionary) -> void:
 		sfx_requested.emit("locked")
 		return
 	var keep_cell: Vector2i = Vector2i(int(rec["pos"].x / float(TILE_PX)), int(rec["pos"].y / float(TILE_PX)))
-	rec["used"] = true
-	_remove_world_item(rec)
+	var was_elite: bool = bool(rec.get("elite_gate", false))
+	var elite_cell_keep: Vector2i = _elite_gate_cell
+	for gate in [_room_gate_rec, _elite_gate_rec]:
+		if not (gate as Dictionary).is_empty() and not bool((gate as Dictionary).get("used", false)):
+			(gate as Dictionary)["used"] = true
+			_remove_world_item(gate)
+	_elite_gate_rec = {}
+	_elite_gate_cell = elite_cell_keep
+	_elite_next_room = was_elite
 	_room_index += 1
 	var bucket: Dictionary = _deferred_rooms[_room_index]
 	# 每个后续房间用不同种子重排礁石地形，同时保护所有待生成实体、剩余拾取物、
@@ -680,7 +709,13 @@ func _try_advance_room(rec: Dictionary) -> void:
 				_walls[ny][nx] = false
 	_paint_tilemap()
 	for m in bucket.get("monsters", []):
-		_spawn_enemy(m["arena_cell"], m["cpp_cell"], m["def"])
+		var md: Dictionary = m["def"]
+		if was_elite:
+			md = (md as Dictionary).duplicate(true)
+			md["hp"] = int(float(md.get("hp", 1)) * 1.35)
+			md["atk"] = int(float(md.get("atk", 1)) * 1.25)
+			md["name"] = "精英·" + String(md.get("name", "深海魔物"))
+		_spawn_enemy(m["arena_cell"], m["cpp_cell"], md)
 	for st in bucket.get("stations", []):
 		_spawn_world_item(st["arena_cell"], st["cpp_cell"], st["info"], true)
 	bucket["monsters"] = []
@@ -689,9 +724,14 @@ func _try_advance_room(rec: Dictionary) -> void:
 		_spawn_room_gate({}, keep_cell)
 	else:
 		_room_gate_rec = {}
+		_elite_gate_rec = {}
+	if was_elite:
+		api.rt_grant_item(14, 1)
+		book_changed.emit()
+		_spawn_popup("精英猎杀奖励：鎏金珊瑚 ×1", player.global_position + Vector2(0, -74), Color(1.0, 0.80, 0.34), 22)
 	_spawn_ring(player.global_position if player != null else _cell_center(keep_cell), 20.0, 180.0, Color(0.48, 0.94, 0.90), 0.5)
 	sfx_requested.emit("stairs")
-	combat_notice.emit("进入第 %d / %d 个房间：地形已重排，新的敌人已现身。" % [_room_index + 1, _room_total], Color(0.56, 0.94, 1.0))
+	combat_notice.emit("进入第 %d / %d 个房间：地形已重排，%s敌人已现身。" % [_room_index + 1, _room_total, "精英强化的" if was_elite else "新的"], Color(0.56, 0.94, 1.0))
 
 
 func _start_deferred_boss_battle(rec: Dictionary) -> void:
@@ -1869,6 +1909,8 @@ func _draw_world_fx(canvas: Node2D) -> void:
 			glow_col = Color(1.0, 0.40, 0.32, 0.58)
 		elif t == 298:
 			glow_col = Color(0.40, 0.92, 0.92, 0.54)
+		elif t == 297:
+			glow_col = Color(1.0, 0.48, 0.26, 0.62)
 
 		var r: float = 34.0 if is_station else 24.0
 		canvas.draw_circle(pos + Vector2(0.0, 12.0), r * 0.95, Color(0.01, 0.05, 0.09, 0.36))

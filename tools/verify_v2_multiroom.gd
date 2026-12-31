@@ -112,6 +112,31 @@ func _run() -> void:
 	_ok(sig_room0 != sig_room1, "进入第2房后礁石墙体布局按房间种子实际重排（不同签名）")
 	_ok(_entity_cells_open(arena), "重排后玩家/楼梯/拾取物/敌人位置均不在墙格内")
 
+	print("=== B2. 分支：精英猎杀门强化下一房并给奖励 ===")
+	api.reset_to_floor(2)
+	arena.call("rebuild_current_floor")
+	await _wait(0.2)
+	var elite_gate: Dictionary = arena.get("_elite_gate_rec")
+	_ok(not elite_gate.is_empty() and bool(elite_gate.get("elite_gate", false)) and String(elite_gate.name).contains("精英猎杀门"),
+		"清场前已预告第二扇精英猎杀门")
+	await _clear_live(arena)
+	arena.call("_activate_pickup_or_station", elite_gate)
+	await _wait(0.15)
+	var elite_names: Array = []
+	for e in arena.call("_get_live_enemies"):
+		elite_names.append(String(e.monster_name))
+	_ok(int((arena.call("get_room_progress") as Dictionary).get("room_index", -1)) == 1
+		and elite_names.size() > 0 and String(elite_names[0]).begins_with("精英·"),
+		"选择精英门进入第2房：敌人全部为「精英·」强化变体（%s）" % str(elite_names))
+	var elite0: EnemyActor = arena.call("_get_live_enemies")[0]
+	_ok(elite0.max_hp == int(162.0 * 1.35) and elite0.atk == int(30.0 * 1.25),
+		"精英强化数值生效：浅滩蝠鲼 HP 162→%d、ATK 30→%d" % [elite0.max_hp, elite0.atk])
+	var has_mat := false
+	for it in api.get_bag_info().get("items", []):
+		if String(it.get("name", "")) == "鎏金珊瑚":
+			has_mat = true
+	_ok(has_mat, "精英猎杀道入口额外奖励「鎏金珊瑚 ×1」进入背包")
+
 	print("=== C. 第3层：三个房间顺序推进 ===")
 	api.reset_to_floor(3)
 	arena.call("rebuild_current_floor")
